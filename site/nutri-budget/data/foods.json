@@ -56,6 +56,20 @@
     "vitD_iu": 0, "folate_mcg": 28, "b12_mcg": 0, "vitE_mg": 0.1, "vitC_mg": 0, "iodine_mcg": 2, "omega3_g": 0.8
   },
   {
+    "id": "oats_regular",
+    "name": "Rolled oats (standard, non-GF)",
+    "fdc_id": 2346396,
+    "group": "grain_starch",
+    "aisle": "Dry / Canned",
+    "allergens": ["gluten"],
+    "serving_g": 50,
+    "serving_label": "2/3 cup dry",
+    "price_per_serving": 0.14,
+    "kcal": 190, "protein_g": 6.6, "carb_g": 33.5, "fat_g": 3.4, "sat_fat_g": 0.6, "fiber_g": 5.2,
+    "sodium_mg": 2, "potassium_mg": 182, "iron_mg": 2.1, "calcium_mg": 26, "zinc_mg": 1.9,
+    "vitD_iu": 0, "folate_mcg": 16, "b12_mcg": 0, "vitE_mg": 0.2, "vitC_mg": 0, "iodine_mcg": 1, "omega3_g": 0.1
+  },
+  {
     "id": "oats_gf",
     "name": "Rolled oats (certified GF)",
     "fdc_id": 2346396,
@@ -64,10 +78,38 @@
     "allergens": [],
     "serving_g": 50,
     "serving_label": "2/3 cup dry",
-    "price_per_serving": 0.32,
+    "price_per_serving": 0.34,
     "kcal": 190, "protein_g": 6.6, "carb_g": 33.5, "fat_g": 3.4, "sat_fat_g": 0.6, "fiber_g": 5.2,
     "sodium_mg": 2, "potassium_mg": 182, "iron_mg": 2.1, "calcium_mg": 26, "zinc_mg": 1.9,
     "vitD_iu": 0, "folate_mcg": 16, "b12_mcg": 0, "vitE_mg": 0.2, "vitC_mg": 0, "iodine_mcg": 1, "omega3_g": 0.1
+  },
+  {
+    "id": "whole_wheat_bread",
+    "name": "Whole-wheat bread (fortified, 2 slices)",
+    "fdc_id": 172688,
+    "group": "grain_starch",
+    "aisle": "Bakery / Dry",
+    "allergens": ["gluten"],
+    "serving_g": 64,
+    "serving_label": "2 slices",
+    "price_per_serving": 0.22,
+    "kcal": 162, "protein_g": 8.0, "carb_g": 27.6, "fat_g": 2.2, "sat_fat_g": 0.4, "fiber_g": 4.4,
+    "sodium_mg": 280, "potassium_mg": 162, "iron_mg": 1.6, "calcium_mg": 103, "zinc_mg": 1.1,
+    "vitD_iu": 0, "folate_mcg": 52, "b12_mcg": 0, "vitE_mg": 0.6, "vitC_mg": 0, "iodine_mcg": 10, "omega3_g": 0.1
+  },
+  {
+    "id": "pearl_barley",
+    "name": "Pearl barley (cooked)",
+    "fdc_id": 170285,
+    "group": "grain_starch",
+    "aisle": "Dry / Canned",
+    "allergens": ["gluten"],
+    "serving_g": 157,
+    "serving_label": "1 cup cooked",
+    "price_per_serving": 0.19,
+    "kcal": 193, "protein_g": 3.6, "carb_g": 44.3, "fat_g": 0.7, "sat_fat_g": 0.1, "fiber_g": 6.0,
+    "sodium_mg": 5, "potassium_mg": 146, "iron_mg": 2.1, "calcium_mg": 17, "zinc_mg": 1.3,
+    "vitD_iu": 0, "folate_mcg": 25, "b12_mcg": 0, "vitE_mg": 0.0, "vitC_mg": 0, "iodine_mcg": 1, "omega3_g": 0.0
   },
   {
     "id": "brown_rice",
@@ -127,17 +169,17 @@
   },
   {
     "id": "whole_wheat_pasta",
-    "name": "Whole-wheat pasta (cooked)",
+    "name": "Enriched whole-wheat pasta (cooked)",
     "fdc_id": 168913,
     "group": "grain_starch",
     "aisle": "Dry / Canned",
     "allergens": ["gluten"],
     "serving_g": 140,
     "serving_label": "1 cup cooked",
-    "price_per_serving": 0.35,
+    "price_per_serving": 0.20,
     "kcal": 174, "protein_g": 7.5, "carb_g": 37.2, "fat_g": 0.8, "sat_fat_g": 0.1, "fiber_g": 6.3,
-    "sodium_mg": 4, "potassium_mg": 62, "iron_mg": 1.5, "calcium_mg": 21, "zinc_mg": 1.1,
-    "vitD_iu": 0, "folate_mcg": 10, "b12_mcg": 0, "vitE_mg": 0.4, "vitC_mg": 0, "iodine_mcg": 1, "omega3_g": 0.0
+    "sodium_mg": 4, "potassium_mg": 62, "iron_mg": 1.8, "calcium_mg": 21, "zinc_mg": 1.1,
+    "vitD_iu": 0, "folate_mcg": 100, "b12_mcg": 0, "vitE_mg": 0.4, "vitC_mg": 0, "iodine_mcg": 1, "omega3_g": 0.0
   },
   {
     "id": "quinoa",

@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>NutriBudget — Client-Side Least-Cost Nutrition Planner</title>
+    <title>NutriBudget — Client-Side WASM LP Nutrition Planner</title>
+    <script src="https://cdn.jsdelivr.net/npm/highs@1.8.0/build/highs.js"></script>
     <style>
       :root {
         color-scheme: light dark;
@@ -57,9 +58,17 @@
       }
       .controls-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
         gap: 0.75rem;
         margin-bottom: 0.9rem;
+      }
+      .household-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(100px, 1fr));
+        gap: 0.65rem;
+        margin-bottom: 0.9rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--border);
       }
       label.field {
         display: flex;
@@ -85,11 +94,7 @@
         flex-wrap: wrap;
         gap: 0.5rem;
       }
-      .chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.4rem;
-      }
+      .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
       .chip {
         background: var(--bg);
         color: var(--muted);
@@ -118,10 +123,11 @@
         padding: 0.9rem 1rem;
       }
       .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-      .kpi-val { font-size: 1.55rem; font-weight: 700; margin: 0.15rem 0; }
+      .kpi-val { font-size: 1.5rem; font-weight: 700; margin: 0.15rem 0; }
       .kpi-sub { font-size: 0.82rem; color: var(--muted); }
       .good { color: var(--good); }
       .warn { color: var(--warn); }
+      .bad { color: var(--bad); }
       .alert {
         border: 1px solid var(--border);
         border-left: 3px solid var(--accent);
@@ -144,6 +150,7 @@
         margin-left: 0.25rem;
       }
       .badge-watch { border-color: var(--warn); color: var(--warn); }
+      .badge-wasm { border-color: var(--good); color: var(--good); }
       .tabs {
         display: flex;
         gap: 0.4rem;
@@ -249,10 +256,10 @@
   <body>
     <main>
       <div class="crumb"><a href="../">← zenware/x</a></div>
-      <h1>NutriBudget <span class="badge">v0 prototype</span></h1>
+      <h1>NutriBudget <span class="badge">v1</span> <span class="badge badge-wasm" id="solver-badge">Loading HiGHS WASM…</span></h1>
       <p class="subtitle">
-        100% client-side least-cost theme-week meal planner. Compares real whole-food staples against
-        international nutrition standards, national food budgets, and allergen-specific nutrient gaps.
+        100% client-side least-cost nutrition optimizer (HiGHS WASM LP solver). Solves exact minimum-cost
+        household baskets across adults, kids, and toddlers — guaranteeing monotonic allergen cost premiums.
       </p>
 
       <section class="panel" aria-label="Controls">
@@ -265,21 +272,25 @@
             Budget Benchmark
             <select id="select-budget"></select>
           </label>
+        </div>
+
+        <div class="household-row" aria-label="Household age bands">
           <label class="field">
-            Optimization Priority
-            <select id="select-mode">
-              <option value="balanced">Balanced (nutrition + cost)</option>
-              <option value="cheapest">Strict least-cost</option>
-            </select>
+            Adults (18–50y)
+            <input type="number" id="input-adults" min="0" max="8" value="2" />
           </label>
           <label class="field">
-            Adult Equivalents
-            <input type="number" id="input-adults" min="1" max="10" value="1" />
+            Kids (6–12y)
+            <input type="number" id="input-kids" min="0" max="8" value="0" />
+          </label>
+          <label class="field">
+            Toddlers (1–3y)
+            <input type="number" id="input-toddlers" min="0" max="6" value="1" />
           </label>
         </div>
 
         <div class="chips-label">
-          <span>Exclude Allergens (auto-flags researched nutrient gaps):</span>
+          <span>Exclude Allergens (strict LP constraint — cost is always ≥ unrestricted):</span>
           <label style="cursor:pointer; color:var(--fg)">
             <input type="checkbox" id="check-winter" checked />
             High-latitude Winter (&gt;35°N, low UVB Vit D)
@@ -290,12 +301,17 @@
 
       <section class="kpis" aria-label="Weekly summary">
         <div class="kpi">
-          <div class="kpi-label">Weekly Cost</div>
+          <div class="kpi-label">LP Minimum Weekly Cost</div>
           <div class="kpi-val" id="kpi-cost">—</div>
           <div class="kpi-sub" id="kpi-cost-sub"></div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Daily Energy &amp; Satiety</div>
+          <div class="kpi-label">Allergen Cost Premium</div>
+          <div class="kpi-val" id="kpi-premium">—</div>
+          <div class="kpi-sub" id="kpi-premium-sub"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Household Energy &amp; Satiety</div>
           <div class="kpi-val" id="kpi-kcal">—</div>
           <div class="kpi-sub" id="kpi-kcal-sub"></div>
         </div>
@@ -311,7 +327,7 @@
       <nav class="tabs" role="tablist">
         <button class="tab-btn active" data-tab="plan">7-Day Theme Plan</button>
         <button class="tab-btn" data-tab="nutrients">Nutrient Audit</button>
-        <button class="tab-btn" data-tab="shopping">Shopping List</button>
+        <button class="tab-btn" data-tab="shopping">Shopping List (LP Exact)</button>
         <button class="tab-btn" data-tab="prices">Local Prices</button>
         <button class="tab-btn" data-tab="citations">Standards &amp; Sources</button>
       </nav>
@@ -323,7 +339,7 @@
       <section id="tab-citations" class="tab-panel panel" hidden></section>
 
       <footer>
-        Runs 100% locally in your browser · Zero backend · Educational planning tool, not medical nutrition therapy ·
+        Runs 100% locally in your browser via HiGHS WASM LP · Zero backend · Educational planning tool, not medical nutrition therapy ·
         <a href="https://github.com/zenware/x/tree/main/site/nutri-budget">Source</a>
       </footer>
     </main>

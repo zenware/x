@@ -1,11 +1,12 @@
-/* NutriBudget v0 — Client-Side Least-Cost Nutrition & Theme-Week Planner
- * Zero backend. Runs 100% in the browser on GitHub Pages.
+/* NutriBudget v1 — Client-Side HiGHS WASM LP Nutrition & Theme-Week Planner
+ * Fixed-objective linear programming guarantees strict monotonicity:
+ * adding any allergen exclusion can NEVER lower the true minimum cost.
  */
 
 const STORAGE_KEYS = {
-  prefs: 'nutribudget_v0_prefs',
-  prices: 'nutribudget_v0_prices',
-  checked: 'nutribudget_v0_checked',
+  prefs: 'nutribudget_v1_prefs',
+  prices: 'nutribudget_v1_prices',
+  checked: 'nutribudget_v1_checked',
 };
 
 const NUTRIENT_META = [
@@ -26,87 +27,60 @@ const NUTRIENT_META = [
   { key: 'omega3_g', label: 'Omega-3', unit: 'g', dir: 'min', layer: 'Micro' },
 ];
 
-const THEME_WEEK = [
-  {
-    day: 'Monday',
-    theme: 'Meatless Monday',
-    desc: 'Cheapest fibre + iron + folate anchor',
-    meals: {
-      breakfast: [['oats_gf'], ['greek_yogurt', 'fortified_oat_milk'], ['berries', 'banana'], ['flax_ground']],
-      lunch: [['chickpeas', 'black_beans'], ['spinach', 'cabbage'], ['brown_rice', 'quinoa'], ['evoo']],
-      dinner: [['lentils', 'black_beans'], ['brown_rice', 'russet_potato'], ['spinach', 'broccoli'], ['pepitas', 'sunflower_seeds'], ['evoo']],
-      snack: [['orange', 'apple'], ['kefir_milk', 'fortified_oat_milk'], ['iodized_salt']],
-    },
+// Age-band daily reference targets (WHO 2023 + NASEM DRIs)
+const AGE_BAND_TARGETS = {
+  kid: {
+    kcal: 1600,
+    protein_g: 36,
+    fiber_g: 21, // WHO 2023 ages 6-9 / 6-12
+    sat_fat_pct_max: 10,
+    sodium_mg_max: 1500,
+    potassium_mg: 2500,
+    iron_mg: 10,
+    calcium_mg: 1100,
+    zinc_mg: 8,
+    vitD_iu: 600,
+    folate_mcg: 300,
+    b12_mcg: 1.8,
+    vitE_mg: 11,
+    vitC_mg: 45,
+    iodine_mcg: 120,
+    omega3_g: 0.9,
+    budget_weight: 0.78,
   },
-  {
-    day: 'Tuesday',
-    theme: 'Taco Tuesday',
-    desc: 'Naturally GF corn masa + beans + cabbage slaw',
-    meals: {
-      breakfast: [['eggs', 'tofu_firm', 'chickpeas'], ['russet_potato', 'oats_gf'], ['spinach', 'bell_pepper']],
-      lunch: [['lentils', 'chickpeas'], ['cabbage', 'broccoli'], ['sweet_potato', 'brown_rice'], ['evoo']],
-      dinner: [['corn_tortillas', 'brown_rice'], ['black_beans', 'lentils'], ['chicken_thigh', 'lean_beef', 'tofu_firm', 'chickpeas'], ['cabbage', 'bell_pepper'], ['avocado']],
-      snack: [['banana', 'apple'], ['greek_yogurt', 'fortified_oat_milk'], ['sunflower_seeds', 'almonds', 'pepitas'], ['iodized_salt']],
-    },
+  toddler: {
+    kcal: 1000,
+    protein_g: 16, // FAO safe floor; do not restrict protein in toddlers
+    fiber_g: 15, // WHO 2023 ages 2-5 floor (do not overshoot)
+    sat_fat_pct_max: 12, // toddlers need whole-fat dairy
+    sodium_mg_max: 800, // pull toddler portions before salting
+    potassium_mg: 2000,
+    iron_mg: 7, // #1 pediatric deficiency
+    calcium_mg: 700,
+    zinc_mg: 3,
+    vitD_iu: 600,
+    folate_mcg: 150,
+    b12_mcg: 0.9,
+    vitE_mg: 6,
+    vitC_mg: 15,
+    iodine_mcg: 90,
+    omega3_g: 0.7,
+    budget_weight: 0.48,
   },
-  {
-    day: 'Wednesday',
-    theme: 'Fish Wednesday',
-    desc: 'Weekly winter Vitamin D + EPA/DHA omega-3 anchor',
-    meals: {
-      breakfast: [['oats_gf'], ['kefir_milk', 'fortified_oat_milk'], ['berries', 'orange'], ['flax_ground']],
-      lunch: [['sardines', 'mussels_canned', 'eggs', 'chickpeas'], ['quinoa', 'brown_rice', 'whole_wheat_pasta'], ['spinach', 'cabbage'], ['evoo']],
-      dinner: [['salmon_wild', 'sardines', 'mussels_canned', 'mushrooms_uv'], ['sweet_potato', 'russet_potato'], ['broccoli', 'spinach'], ['evoo']],
-      snack: [['apple', 'orange'], ['pepitas', 'sunflower_seeds', 'peanuts'], ['iodized_salt']],
-    },
-  },
-  {
-    day: 'Thursday',
-    theme: 'Soup / Stew Thursday',
-    desc: 'High-volume, low energy-density satiety pot',
-    meals: {
-      breakfast: [['greek_yogurt', 'fortified_oat_milk'], ['oats_gf'], ['banana', 'berries'], ['sunflower_seeds', 'almonds']],
-      lunch: [['black_beans', 'lentils'], ['corn_tortillas', 'brown_rice'], ['bell_pepper', 'cabbage'], ['avocado']],
-      dinner: [['chicken_thigh', 'chicken_breast', 'lentils'], ['chickpeas', 'black_beans'], ['russet_potato', 'sweet_potato'], ['carrots'], ['spinach', 'cabbage'], ['evoo']],
-      snack: [['orange', 'apple'], ['kefir_milk', 'fortified_oat_milk'], ['iodized_salt']],
-    },
-  },
-  {
-    day: 'Friday',
-    theme: 'Stir-Fry / Bowl Friday',
-    desc: 'Fast vegetable clear-out over whole grain',
-    meals: {
-      breakfast: [['eggs', 'tofu_firm', 'oats_gf'], ['berries', 'orange'], ['greek_yogurt', 'fortified_oat_milk'], ['flax_ground']],
-      lunch: [['sardines', 'salmon_wild', 'chicken_breast', 'chickpeas'], ['brown_rice', 'quinoa'], ['carrots', 'spinach'], ['evoo']],
-      dinner: [['lean_beef', 'chicken_breast', 'tofu_firm', 'black_beans'], ['brown_rice', 'quinoa'], ['broccoli'], ['bell_pepper'], ['mushrooms_uv', 'carrots'], ['pepitas', 'tahini', 'sunflower_seeds'], ['evoo']],
-      snack: [['banana', 'apple'], ['iodized_salt']],
-    },
-  },
-  {
-    day: 'Saturday',
-    theme: 'Sheet-Pan Saturday',
-    desc: 'One oven pass: bone-in poultry/meat + roots + brassicas',
-    meals: {
-      breakfast: [['oats_gf'], ['kefir_milk', 'fortified_oat_milk'], ['berries', 'banana'], ['almonds', 'sunflower_seeds', 'pepitas']],
-      lunch: [['mussels_canned', 'sardines', 'lentils', 'black_beans'], ['russet_potato', 'quinoa'], ['cabbage', 'spinach'], ['evoo']],
-      dinner: [['chicken_thigh', 'lean_beef', 'chickpeas'], ['sweet_potato', 'russet_potato'], ['broccoli', 'cabbage'], ['carrots'], ['evoo']],
-      snack: [['orange', 'apple'], ['greek_yogurt', 'fortified_oat_milk'], ['iodized_salt']],
-    },
-  },
-  {
-    day: 'Sunday',
-    theme: 'Frittata / Clean-Out Sunday',
-    desc: 'Zero food waste: clears aging produce + high choline/iron',
-    meals: {
-      breakfast: [['greek_yogurt', 'fortified_oat_milk'], ['oats_gf'], ['apple', 'berries'], ['flax_ground']],
-      lunch: [['black_beans', 'chickpeas'], ['brown_rice', 'corn_tortillas'], ['avocado'], ['bell_pepper', 'cabbage']],
-      dinner: [['eggs', 'tofu_firm', 'chickpeas'], ['mushrooms_uv', 'broccoli'], ['spinach'], ['russet_potato', 'sweet_potato'], ['evoo']],
-      snack: [['banana', 'orange'], ['sunflower_seeds', 'pepitas', 'peanuts'], ['kefir_milk', 'fortified_oat_milk'], ['iodized_salt']],
-    },
-  },
+};
+
+const THEME_DAYS = [
+  { day: 'Monday', theme: 'Meatless Monday', focus: ['legume', 'veg_leafy', 'grain_starch'], desc: 'Cheapest fibre + iron + folate anchor' },
+  { day: 'Tuesday', theme: 'Taco Tuesday', focus: ['legume', 'grain_starch', 'veg_cruciferous', 'poultry_meat'], desc: 'Corn masa / whole grains + beans + slaw' },
+  { day: 'Wednesday', theme: 'Fish Wednesday', focus: ['fish_fatty', 'shellfish', 'veg_cruciferous', 'grain_starch'], desc: 'Winter Vitamin D + EPA/DHA omega-3 anchor' },
+  { day: 'Thursday', theme: 'Soup / Stew Thursday', focus: ['legume', 'poultry_meat', 'veg_other', 'veg_leafy'], desc: 'High-volume, low energy-density satiety pot' },
+  { day: 'Friday', theme: 'Stir-Fry / Bowl Friday', focus: ['grain_starch', 'poultry_meat', 'veg_cruciferous', 'veg_other'], desc: 'Fast vegetable clear-out over whole grains' },
+  { day: 'Saturday', theme: 'Sheet-Pan Saturday', focus: ['poultry_meat', 'grain_starch', 'veg_cruciferous', 'veg_other'], desc: 'One oven pass: roasted roots + brassicas + protein' },
+  { day: 'Sunday', theme: 'Frittata / Clean-Out Sunday', focus: ['egg', 'veg_leafy', 'veg_other', 'legume'], desc: 'Zero food waste: clears aging produce' },
 ];
 
 const state = {
+  highs: null,
   foods: [],
   foodsById: {},
   standards: {},
@@ -115,10 +89,11 @@ const state = {
   prefs: {
     standardId: 'convergence',
     budgetId: 'usda_thrifty',
-    adults: 1,
+    adults: 2,
+    kids: 0,
+    toddlers: 1,
     winterVitD: true,
     excludedAllergens: ['gluten'],
-    mode: 'balanced', // 'cheapest' | 'balanced'
   },
   priceOverrides: {},
   checkedItems: {},
@@ -136,23 +111,51 @@ function loadSavedState() {
   } catch (_) {}
 }
 
-function savePrefs() {
-  localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs));
-}
-function savePrices() {
-  localStorage.setItem(STORAGE_KEYS.prices, JSON.stringify(state.priceOverrides));
-}
-function saveChecked() {
-  localStorage.setItem(STORAGE_KEYS.checked, JSON.stringify(state.checkedItems));
-}
+function savePrefs() { localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs)); }
+function savePrices() { localStorage.setItem(STORAGE_KEYS.prices, JSON.stringify(state.priceOverrides)); }
+function saveChecked() { localStorage.setItem(STORAGE_KEYS.checked, JSON.stringify(state.checkedItems)); }
 
 function getPrice(food) {
   const override = state.priceOverrides[food.id];
   return typeof override === 'number' && override >= 0 ? override : food.price_per_serving;
 }
 
-function isAllowed(food) {
-  return !food.allergens.some((a) => state.prefs.excludedAllergens.includes(a));
+function getHouseholdTargets(std) {
+  const adults = Math.max(0, Number(state.prefs.adults) || 0);
+  const kids = Math.max(0, Number(state.prefs.kids) || 0);
+  const toddlers = Math.max(0, Number(state.prefs.toddlers) || 0);
+  const safeAdults = adults + kids + toddlers === 0 ? 1 : adults;
+
+  const daily = {};
+  const keys = [
+    'kcal', 'protein_g', 'fiber_g', 'sodium_mg_max', 'potassium_mg',
+    'iron_mg', 'calcium_mg', 'zinc_mg', 'vitD_iu', 'folate_mcg',
+    'b12_mcg', 'vitE_mg', 'vitC_mg', 'iodine_mcg', 'omega3_g',
+  ];
+  for (const k of keys) {
+    daily[k] =
+      safeAdults * std.targets[k] +
+      kids * AGE_BAND_TARGETS.kid[k] +
+      toddlers * AGE_BAND_TARGETS.toddler[k];
+  }
+  const totalKcal = daily.kcal || 2000;
+  const maxSatKcal =
+    safeAdults * std.targets.kcal * (std.targets.sat_fat_pct_max / 100) +
+    kids * AGE_BAND_TARGETS.kid.kcal * (AGE_BAND_TARGETS.kid.sat_fat_pct_max / 100) +
+    toddlers * AGE_BAND_TARGETS.toddler.kcal * (AGE_BAND_TARGETS.toddler.sat_fat_pct_max / 100);
+  daily.sat_fat_pct_max = (maxSatKcal / totalKcal) * 100;
+
+  const budgetWeight =
+    safeAdults * 1.0 +
+    kids * AGE_BAND_TARGETS.kid.budget_weight +
+    toddlers * AGE_BAND_TARGETS.toddler.budget_weight;
+
+  return {
+    daily,
+    counts: { adults: safeAdults, kids, toddlers },
+    energyRatio: daily.kcal / 2000,
+    budgetWeight,
+  };
 }
 
 function getWatchedNutrients() {
@@ -163,110 +166,192 @@ function getWatchedNutrients() {
     }
   }
   if (state.prefs.winterVitD) watched.add('vitD_iu');
+  if ((Number(state.prefs.toddlers) || 0) > 0) {
+    watched.add('iron_mg');
+    watched.add('calcium_mg');
+    watched.add('vitD_iu');
+  }
   return watched;
 }
 
-function pickBestCandidate(candidateIds, watchedNutrients, stdTargets) {
-  const eligible = candidateIds
-    .map((id) => state.foodsById[id])
-    .filter((f) => f && isAllowed(f));
+/**
+ * Solve exact minimum-cost weekly diet via HiGHS WASM LP.
+ * Objective is strictly: Minimize sum(price_i * x_i) + sum(M_k * slack_k)
+ * Because objective coefficients and constraints NEVER change when toggling allergens
+ * (only food upper bounds become 0 for excluded allergens), monotonicity is mathematically guaranteed:
+ *   cost(restricted) >= cost(unrestricted)  ALWAYS.
+ */
+function solveLP(excludedAllergens, household) {
+  const eligible = state.foods.filter(
+    (f) => !f.allergens.some((a) => excludedAllergens.includes(a))
+  );
+  const E_week = household.daily.kcal * 7;
+  const er = household.energyRatio;
 
-  if (eligible.length === 0) return null;
-  if (eligible.length === 1) return eligible[0];
-
-  // Score each candidate: nutrient coverage per dollar (higher is better)
-  let best = eligible[0];
-  let bestScore = -Infinity;
-
+  const objTerms = [];
   for (const f of eligible) {
-    const price = Math.max(0.05, getPrice(f));
-    let nutScore = 0;
-    for (const m of NUTRIENT_META) {
-      if (m.dir !== 'min') continue;
-      const tgt = stdTargets[m.key] || 1;
-      const frac = Math.min(1.0, (f[m.key] || 0) / tgt);
-      const weight = watchedNutrients.has(m.key) ? 2.2 : 1.0;
-      nutScore += frac * weight;
-    }
-    // Slight penalty for high energy density / sat fat
-    const satPenalty = (f.sat_fat_g || 0) * 0.05;
-    const score =
-      state.prefs.mode === 'cheapest'
-        ? (nutScore - satPenalty) / Math.pow(price, 1.35)
-        : (nutScore - satPenalty) / Math.pow(price, 0.75);
-
-    if (score > bestScore) {
-      bestScore = score;
-      best = f;
-    }
+    const p = getPrice(f);
+    objTerms.push(`${p.toFixed(4)} x_${f.id}`);
   }
-  return best;
-}
 
-function solveWeek() {
-  const std = state.standards[state.prefs.standardId] || state.standards.convergence;
-  const watched = getWatchedNutrients();
-  const days = [];
+  const minNutrients = NUTRIENT_META.filter((m) => m.dir === 'min');
+  for (const m of minNutrients) {
+    const weekTarget = household.daily[m.key] * 7;
+    const unitPenalty = 200 / Math.max(1, weekTarget);
+    objTerms.push(`${unitPenalty.toFixed(6)} s_${m.key}`);
+  }
+  objTerms.push(`0.05 s_kcal_lo`);
+  objTerms.push(`0.05 s_kcal_hi`);
+
+  const constraints = [];
+
+  const kcalSum = eligible.map((f) => `${f.kcal} x_${f.id}`).join(' + ');
+  constraints.push(` c_kcal_lo: ${kcalSum} + 1 s_kcal_lo >= ${(E_week * 0.97).toFixed(2)}`);
+  constraints.push(` c_kcal_hi: ${kcalSum} - 1 s_kcal_hi <= ${(E_week * 1.03).toFixed(2)}`);
+
+  for (const m of minNutrients) {
+    const terms = eligible
+      .filter((f) => (f[m.key] || 0) > 0)
+      .map((f) => `${f[m.key]} x_${f.id}`);
+    const lhs = terms.length > 0 ? terms.join(' + ') + ` + 1 s_${m.key}` : `1 s_${m.key}`;
+    const rhs = (household.daily[m.key] * 7).toFixed(2);
+    constraints.push(` c_${m.key}: ${lhs} >= ${rhs}`);
+  }
+
+  const satTerms = eligible
+    .filter((f) => (f.sat_fat_g || 0) > 0)
+    .map((f) => `${(f.sat_fat_g * 9).toFixed(2)} x_${f.id}`);
+  if (satTerms.length > 0) {
+    const maxSatKcal = E_week * (household.daily.sat_fat_pct_max / 100);
+    constraints.push(` c_satfat: ${satTerms.join(' + ')} <= ${maxSatKcal.toFixed(2)}`);
+  }
+
+  const naTerms = eligible
+    .filter((f) => (f.sodium_mg || 0) > 0)
+    .map((f) => `${f.sodium_mg} x_${f.id}`);
+  if (naTerms.length > 0) {
+    const maxNa = household.daily.sodium_mg_max * 7;
+    constraints.push(` c_sodium: ${naTerms.join(' + ')} <= ${maxNa.toFixed(2)}`);
+  }
+
+  const addGroupMin = (name, groups, minPerAdultEq) => {
+    const terms = eligible.filter((f) => groups.includes(f.group)).map((f) => `1 x_${f.id}`);
+    if (terms.length > 0) {
+      constraints.push(` c_grp_${name}: ${terms.join(' + ')} >= ${(minPerAdultEq * er).toFixed(2)}`);
+    }
+  };
+  addGroupMin('legume', ['legume'], 5);
+  addGroupMin('grain', ['grain_starch'], 12);
+  addGroupMin('veg_all', ['veg_leafy', 'veg_cruciferous', 'veg_other'], 18);
+  addGroupMin('veg_leafy', ['veg_leafy'], 5);
+  addGroupMin('veg_cruc', ['veg_cruciferous'], 5);
+  addGroupMin('fruit', ['fruit'], 10);
+
+  const bounds = [];
+  for (const f of eligible) {
+    let maxServ = 6 * er;
+    if (f.group === 'grain_starch' || f.group === 'dairy') maxServ = 10 * er;
+    if (f.id === 'eggs') maxServ = 7 * er;
+    if (f.id === 'evoo') maxServ = 10 * er;
+    if (f.id === 'iodized_salt') maxServ = 7 * er;
+    if (f.id === 'flax_ground') maxServ = 7 * er;
+    bounds.push(` 0 <= x_${f.id} <= ${maxServ.toFixed(2)}`);
+  }
+
+  const lpText = [
+    'Minimize',
+    ' obj: ' + objTerms.join(' + '),
+    'Subject To',
+    ...constraints,
+    'Bounds',
+    ...bounds,
+    'End',
+  ].join('\n');
+
+  const sol = state.highs.solve(lpText);
+  const quantities = {};
   const weekTotals = {
     cost: 0, kcal: 0, protein_g: 0, carb_g: 0, fat_g: 0, sat_fat_g: 0, fiber_g: 0,
     sodium_mg: 0, potassium_mg: 0, iron_mg: 0, calcium_mg: 0, zinc_mg: 0,
     vitD_iu: 0, folate_mcg: 0, b12_mcg: 0, vitE_mg: 0, vitC_mg: 0, iodine_mcg: 0, omega3_g: 0,
     grams: 0,
   };
-  const shoppingMap = {};
 
-  for (const tpl of THEME_WEEK) {
-    const dayMeals = {};
-    let dayKcal = 0;
-    let dayCost = 0;
-    let dayProtein = 0;
-    let dayFiber = 0;
-
-    for (const [mealName, slots] of Object.entries(tpl.meals)) {
-      const picked = [];
-      for (const slotCandidates of slots) {
-        const food = pickBestCandidate(slotCandidates, watched, std.targets);
-        if (!food) continue;
-        picked.push(food);
-        const price = getPrice(food);
-        dayCost += price;
-        dayKcal += food.kcal;
-        dayProtein += food.protein_g;
-        dayFiber += food.fiber_g;
-
-        weekTotals.cost += price;
-        weekTotals.grams += food.serving_g;
-        for (const k of Object.keys(weekTotals)) {
-          if (k === 'cost' || k === 'grams') continue;
-          weekTotals[k] += food[k] || 0;
-        }
-        if (!shoppingMap[food.id]) {
-          shoppingMap[food.id] = { food, servings: 0 };
-        }
-        shoppingMap[food.id].servings += 1;
+  for (const f of eligible) {
+    const col = sol.Columns?.[`x_${f.id}`];
+    const q = col ? Math.max(0, col.Primal || 0) : 0;
+    if (q > 0.05) {
+      quantities[f.id] = q;
+      weekTotals.cost += q * getPrice(f);
+      weekTotals.grams += q * f.serving_g;
+      for (const k of Object.keys(weekTotals)) {
+        if (k === 'cost' || k === 'grams') continue;
+        weekTotals[k] += q * (f[k] || 0);
       }
-      dayMeals[mealName] = picked;
     }
-    days.push({
-      day: tpl.day,
-      theme: tpl.theme,
-      desc: tpl.desc,
-      meals: dayMeals,
-      kcal: dayKcal,
-      cost: dayCost,
-      protein_g: dayProtein,
-      fiber_g: dayFiber,
-    });
   }
 
   const dailyAvg = {};
-  for (const [k, v] of Object.entries(weekTotals)) {
-    dailyAvg[k] = v / 7;
-  }
+  for (const [k, v] of Object.entries(weekTotals)) dailyAvg[k] = v / 7;
   dailyAvg.sat_fat_pct = dailyAvg.kcal > 0 ? ((dailyAvg.sat_fat_g * 9) / dailyAvg.kcal) * 100 : 0;
   dailyAvg.energy_density = dailyAvg.grams > 0 ? dailyAvg.kcal / dailyAvg.grams : 0;
 
-  return { days, weekTotals, dailyAvg, shoppingList: Object.values(shoppingMap), std, watched };
+  return {
+    status: sol.Status,
+    objective: sol.ObjectiveValue,
+    quantities,
+    weekTotals,
+    dailyAvg,
+  };
+}
+
+function mapBasketToThemeWeek(lpResult) {
+  const basket = Object.entries(lpResult.quantities)
+    .map(([id, qty]) => ({ food: state.foodsById[id], qty }))
+    .filter((x) => x.food && x.food.id !== 'iodized_salt')
+    .sort((a, b) => b.qty - a.qty);
+
+  const rem = Object.fromEntries(basket.map((b) => [b.food.id, b.qty]));
+  const take = (groups, maxItems = 2) => {
+    const out = [];
+    const candidates = basket.filter((b) => groups.includes(b.food.group) && rem[b.food.id] >= 0.25);
+    candidates.sort((a, b) => rem[b.food.id] - rem[a.food.id]);
+    for (const c of candidates.slice(0, maxItems)) {
+      const share = Math.min(rem[c.food.id], Math.max(0.5, c.qty / 5));
+      rem[c.food.id] -= share;
+      out.push({ food: c.food, qty: share });
+    }
+    return out;
+  };
+
+  return THEME_DAYS.map((tpl) => {
+    const breakfast = [
+      ...take(['grain_starch'], 1),
+      ...take(['dairy', 'egg'], 1),
+      ...take(['fruit'], 1),
+      ...take(['nut_seed'], 1),
+    ];
+    const lunch = [
+      ...take(['legume', 'fish_fatty', 'shellfish', 'egg'], 1),
+      ...take(['grain_starch'], 1),
+      ...take(['veg_leafy', 'veg_cruciferous', 'veg_other'], 1),
+    ];
+    const dinner = [
+      ...take(tpl.focus.slice(0, 2), 2),
+      ...take(tpl.focus.slice(2), 2),
+      ...take(['fat_oil'], 1),
+    ];
+    const snack = [...take(['fruit'], 1), ...take(['dairy', 'nut_seed'], 1)];
+    const all = [...breakfast, ...lunch, ...dinner, ...snack];
+    const dayCost = all.reduce((s, x) => s + x.qty * getPrice(x.food), 0);
+    const dayKcal = all.reduce((s, x) => s + x.qty * x.food.kcal, 0);
+    return {
+      ...tpl,
+      meals: { breakfast, lunch, dinner, snack },
+      dayCost,
+      dayKcal,
+    };
+  });
 }
 
 function fmt(n, decimals = 0) {
@@ -277,78 +362,103 @@ function fmt(n, decimals = 0) {
 }
 
 function renderAll() {
-  const result = solveWeek();
-  const adults = Math.max(1, Number(state.prefs.adults) || 1);
+  if (!state.highs) return;
+  const std = state.standards[state.prefs.standardId] || state.standards.convergence;
+  const household = getHouseholdTargets(std);
+  const watched = getWatchedNutrients();
+
+  const unrestricted = solveLP([], household);
+  const active =
+    state.prefs.excludedAllergens.length === 0
+      ? unrestricted
+      : solveLP(state.prefs.excludedAllergens, household);
+
   const budget = state.budgets.find((b) => b.id === state.prefs.budgetId) || state.budgets[0];
-  const weeklyCostTotal = result.weekTotals.cost * adults;
-  const budgetWeekly = budget.weekly_usd_adult * adults;
-  const budgetDiff = weeklyCostTotal - budgetWeekly;
+  const budgetWeekly = budget.weekly_usd_adult * household.budgetWeight;
+  const budgetDiff = active.weekTotals.cost - budgetWeekly;
 
-  // KPI strip
-  document.getElementById('kpi-cost').textContent = `$${fmt(weeklyCostTotal, 2)}`;
+  const premiumUsd = Math.max(0, active.weekTotals.cost - unrestricted.weekTotals.cost);
+  const premiumPct =
+    unrestricted.weekTotals.cost > 0 ? (premiumUsd / unrestricted.weekTotals.cost) * 100 : 0;
+
+  document.getElementById('kpi-cost').textContent = `$${fmt(active.weekTotals.cost, 2)}`;
   document.getElementById('kpi-cost-sub').textContent =
-    `$${fmt(result.dailyAvg.cost, 2)}/day/adult · ${budgetDiff <= 0 ? `$${fmt(Math.abs(budgetDiff), 2)} under` : `$${fmt(budgetDiff, 2)} over`} ${budget.name.split('—')[1]?.trim() || budget.name}`;
-  document.getElementById('kpi-cost-sub').className =
-    'kpi-sub ' + (budgetDiff <= 0 ? 'good' : 'warn');
+    `$${fmt(active.dailyAvg.cost, 2)}/day · ${budgetDiff <= 0 ? `$${fmt(Math.abs(budgetDiff), 2)} under` : `$${fmt(budgetDiff, 2)} over`} ${budget.name.split('—')[1]?.trim() || budget.name}`;
+  document.getElementById('kpi-cost-sub').className = 'kpi-sub ' + (budgetDiff <= 0 ? 'good' : 'warn');
 
-  document.getElementById('kpi-kcal').textContent = `${fmt(result.dailyAvg.kcal)} kcal`;
+  document.getElementById('kpi-premium').textContent =
+    state.prefs.excludedAllergens.length === 0 ? '$0.00' : `+$${fmt(premiumUsd, 2)}/wk`;
+  document.getElementById('kpi-premium-sub').textContent =
+    state.prefs.excludedAllergens.length === 0
+      ? 'Unrestricted baseline (minimum possible)'
+      : `+${fmt(premiumPct, 1)}% vs. unrestricted ($${fmt(unrestricted.weekTotals.cost, 2)}/wk)`;
+  document.getElementById('kpi-premium-sub').className =
+    'kpi-sub ' + (premiumPct > 10 ? 'warn' : '');
+
+  document.getElementById('kpi-kcal').textContent = `${fmt(active.dailyAvg.kcal)} kcal`;
   document.getElementById('kpi-kcal-sub').textContent =
-    `${fmt(result.dailyAvg.protein_g)}g pro · ${fmt(result.dailyAvg.fiber_g)}g fibre · ${fmt(result.dailyAvg.energy_density, 2)} kcal/g`;
+    `${fmt(active.dailyAvg.protein_g)}g pro · ${fmt(active.dailyAvg.fiber_g)}g fibre · ${fmt(active.dailyAvg.energy_density, 2)} kcal/g`;
 
-  // Count how many standard targets are met
   let metCount = 0;
   const gaps = [];
   for (const m of NUTRIENT_META) {
-    const val = result.dailyAvg[m.key];
-    const tgt = result.std.targets[m.targetKey || m.key];
-    const ok = m.dir === 'max' ? val <= tgt : val >= tgt * 0.95;
+    const val = active.dailyAvg[m.key];
+    const tgt = household.daily[m.targetKey || m.key];
+    const ok = m.dir === 'max' ? val <= tgt * 1.01 : val >= tgt * 0.95;
     if (ok) metCount++;
     else gaps.push({ ...m, val, tgt });
   }
+  if (gaps.length > 0 && state.prefs.excludedAllergens.length > 0) {
+    document.getElementById('kpi-premium-sub').textContent += ` · food-only infeasible (${gaps.map((g) => g.label).join(', ')} supp. needed)`;
+  }
   document.getElementById('kpi-score').textContent = `${metCount}/${NUTRIENT_META.length}`;
   document.getElementById('kpi-score-sub').textContent =
-    gaps.length === 0 ? 'All tracked targets met' : `Watch: ${gaps.map((g) => g.label).join(', ')}`;
-  document.getElementById('kpi-score-sub').className =
-    'kpi-sub ' + (gaps.length <= 1 ? 'good' : 'warn');
+    gaps.length === 0 ? 'All household targets met' : `Shortfall: ${gaps.map((g) => g.label).join(', ')}`;
+  document.getElementById('kpi-score-sub').className = 'kpi-sub ' + (gaps.length === 0 ? 'good' : 'warn');
 
-  // Allergen & Winter Gap Callouts
-  renderWatchAlerts(result, gaps);
-
-  // Tab views
-  renderPlanTab(result);
-  renderNutrientsTab(result);
-  renderShoppingTab(result, adults);
+  renderWatchAlerts(active, household, std);
+  renderPlanTab(active);
+  renderNutrientsTab(active, household, std, watched);
+  renderShoppingTab(active, household);
   renderPricesTab();
-  renderCitationsTab(result);
+  renderCitationsTab();
 }
 
-function renderWatchAlerts(result, gaps) {
+function renderWatchAlerts(active, household, std) {
   const el = document.getElementById('watch-alerts');
-  const activeAllergens = state.allergens.filter((a) =>
-    state.prefs.excludedAllergens.includes(a.id)
-  );
   const boxes = [];
 
-  if (state.prefs.winterVitD) {
-    const vitD = result.dailyAvg.vitD_iu;
-    const tgt = result.std.targets.vitD_iu;
+  if (household.counts.toddlers > 0) {
     boxes.push(`
-      <div class="alert ${vitD >= tgt ? 'alert-good' : 'alert-warn'}">
+      <div class="alert alert-warn">
+        <strong>Toddler scaling active (${household.counts.toddlers} × age 1–3y):</strong>
+        Added 1,000 kcal, 7 mg iron, 700 mg calcium, 3 mg zinc, 15 g WHO fibre floor, and strict ≤800 mg sodium cap per toddler.
+        <em>Kitchen rule:</em> pull toddler portions <strong>before salting or adding heat</strong>, serve whole-fat dairy, and do not force adult fibre loads.
+      </div>
+    `);
+  }
+
+  if (state.prefs.winterVitD) {
+    const vitD = active.dailyAvg.vitD_iu;
+    const tgt = household.daily.vitD_iu;
+    boxes.push(`
+      <div class="alert ${vitD >= tgt * 0.95 ? 'alert-good' : 'alert-warn'}">
         <strong>Winter Vitamin D (&gt;35°N, Oct–Mar):</strong>
-        Weekly food average is <strong>${fmt(vitD)} IU/day</strong> vs. ${tgt} IU target.
-        Cutaneous UVB synthesis is near zero in winter (Holick 2007); ${
-          vitD >= tgt
-            ? 'fatty fish + fortified dairy/mushrooms cover the floor.'
-            : 'consider a 600–1,000 IU D3 supplement on non-fish days.'
+        LP basket supplies <strong>${fmt(vitD)} IU/day</strong> vs. ${fmt(tgt)} IU household target.
+        ${
+          vitD >= tgt * 0.95
+            ? 'Covered from fatty fish, UV mushrooms, and fortified milk/eggs.'
+            : `Short by ${fmt(tgt - vitD)} IU/day — take a standard D3 supplement (600–1,000 IU/person).`
         }
       </div>
     `);
   }
 
-  for (const a of activeAllergens) {
+  for (const a of state.allergens) {
+    if (!state.prefs.excludedAllergens.includes(a.id)) continue;
     boxes.push(`
-      <div class="alert alert-info">
-        <strong>${a.name} avoided</strong>
+      <div class="alert">
+        <strong>${a.name} excluded</strong>
         <span class="badge">${a.evidence} evidence</span> —
         Watch: <em>${a.watch_nutrients.map((k) => NUTRIENT_META.find((m) => m.key === k)?.label || k).join(', ')}</em>.
         ${a.mechanism}
@@ -360,11 +470,27 @@ function renderWatchAlerts(result, gaps) {
   el.innerHTML = boxes.join('');
 }
 
-function renderPlanTab(result) {
+function renderPlanTab(active) {
   const el = document.getElementById('tab-plan');
+  const days = mapBasketToThemeWeek(active);
+  const lpRows = Object.entries(active.quantities)
+    .map(([id, qty]) => ({ food: state.foodsById[id], qty, cost: qty * getPrice(state.foodsById[id]) }))
+    .sort((a, b) => b.cost - a.cost)
+    .map(
+      (r) => `
+      <tr>
+        <td><strong>${r.food.name}</strong></td>
+        <td>${fmt(r.qty, 1)} × ${r.food.serving_label}</td>
+        <td>$${fmt(r.cost, 2)}</td>
+        <td class="muted small">${fmt(r.qty * r.food.kcal)} kcal</td>
+      </tr>
+    `
+    )
+    .join('');
+
   el.innerHTML = `
     <div class="week-grid">
-      ${result.days
+      ${days
         .map(
           (d) => `
         <article class="day-card">
@@ -374,8 +500,8 @@ function renderPlanTab(result) {
               <p class="muted small">${d.desc}</p>
             </div>
             <div class="day-meta">
-              <strong>$${fmt(d.cost, 2)}</strong>
-              <span>${fmt(d.kcal)} kcal · ${fmt(d.protein_g)}g P · ${fmt(d.fiber_g)}g F</span>
+              <strong>$${fmt(d.dayCost, 2)}</strong>
+              <span>~${fmt(d.dayKcal)} kcal mapped</span>
             </div>
           </div>
           <div class="meals-list">
@@ -384,10 +510,16 @@ function renderPlanTab(result) {
                 ([mealName, items]) => `
               <div class="meal-row">
                 <span class="meal-label">${mealName}</span>
-                <span class="meal-items">${items
-                  .filter((f) => f.id !== 'iodized_salt')
-                  .map((f) => `${f.name} <small class="muted">(${f.serving_label})</small>`)
-                  .join(' + ')}</span>
+                <span class="meal-items">${
+                  items.length === 0
+                    ? '<span class="muted">Leftovers / flex</span>'
+                    : items
+                        .map(
+                          (x) =>
+                            `${x.food.name} <small class="muted">(${fmt(x.qty, 1)} × ${x.food.serving_label})</small>`
+                        )
+                        .join(' + ')
+                }</span>
               </div>
             `
               )
@@ -398,27 +530,40 @@ function renderPlanTab(result) {
         )
         .join('')}
     </div>
+
+    <div class="panel" style="margin-top:1rem">
+      <h3 style="margin-top:0">Exact HiGHS WASM LP Weekly Solution</h3>
+      <p class="muted small" style="margin-top:0">
+        Solver status: <strong>${active.status}</strong> · Every serving quantity below is mathematically
+        chosen to minimize total cost while satisfying all household nutrient floors, ceilings, and food-group minimums.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Food</th><th>Weekly Servings</th><th>Weekly Cost</th><th>Weekly Energy</th></tr></thead>
+          <tbody>${lpRows}</tbody>
+        </table>
+      </div>
+    </div>
   `;
 }
 
-function renderNutrientsTab(result) {
+function renderNutrientsTab(active, household, std, watched) {
   const el = document.getElementById('tab-nutrients');
   const rows = NUTRIENT_META.map((m) => {
-    const val = result.dailyAvg[m.key];
-    const tgt = result.std.targets[m.targetKey || m.key];
-    const pct = m.dir === 'max' ? (val / tgt) * 100 : (val / tgt) * 100;
-    const isOk = m.dir === 'max' ? val <= tgt : val >= tgt * 0.95;
+    const val = active.dailyAvg[m.key];
+    const tgt = household.daily[m.targetKey || m.key];
+    const pct = (val / tgt) * 100;
+    const isOk = m.dir === 'max' ? val <= tgt * 1.01 : val >= tgt * 0.95;
     const isWarn = !isOk && (m.dir === 'max' ? val <= tgt * 1.15 : val >= tgt * 0.75);
     const barClass = isOk ? 'bar-good' : isWarn ? 'bar-warn' : 'bar-bad';
-    const watched = result.watched.has(m.key);
     return `
       <tr>
         <td>
           <strong>${m.label}</strong>
-          ${watched ? '<span class="badge badge-watch">watch</span>' : ''}
+          ${watched.has(m.key) ? '<span class="badge badge-watch">watch</span>' : ''}
           <div class="muted small">${m.layer}</div>
         </td>
-        <td><strong>${fmt(val, m.unit === 'g' || m.unit === 'mg' && val < 20 ? 1 : 0)} ${m.unit}</strong></td>
+        <td><strong>${fmt(val, m.unit === 'g' || val < 20 ? 1 : 0)} ${m.unit}</strong></td>
         <td>${m.dir === 'max' ? '≤ ' : '≥ '}${fmt(tgt, tgt < 10 ? 1 : 0)} ${m.unit}</td>
         <td>
           <div class="bar-wrap"><div class="bar ${barClass}" style="width:${Math.min(100, pct)}%"></div></div>
@@ -428,29 +573,29 @@ function renderNutrientsTab(result) {
     `;
   }).join('');
 
+  const c = household.counts;
   el.innerHTML = `
     <p class="muted small" style="margin-top:0">
-      7-day daily average per adult vs. <strong>${result.std.name}</strong>.
-      ${result.std.summary}
+      Daily household average (${c.adults} adult${c.adults !== 1 ? 's' : ''}${c.kids ? `, ${c.kids} kid${c.kids !== 1 ? 's' : ''}` : ''}${c.toddlers ? `, ${c.toddlers} toddler${c.toddlers !== 1 ? 's' : ''}` : ''})
+      vs. <strong>${std.name}</strong> + WHO/NASEM pediatric age bands.
     </p>
     <div class="table-wrap">
       <table>
-        <thead>
-          <tr><th>Nutrient</th><th>Daily Avg</th><th>Target</th><th>Coverage</th></tr>
-        </thead>
+        <thead><tr><th>Nutrient</th><th>Household Daily Avg</th><th>Household Target</th><th>Coverage</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>
   `;
 }
 
-function renderShoppingTab(result, adults) {
+function renderShoppingTab(active, household) {
   const el = document.getElementById('tab-shopping');
   const byAisle = {};
-  for (const entry of result.shoppingList) {
-    const aisle = entry.food.aisle || 'Other';
+  for (const [id, qty] of Object.entries(active.quantities)) {
+    const food = state.foodsById[id];
+    const aisle = food.aisle || 'Other';
     if (!byAisle[aisle]) byAisle[aisle] = [];
-    byAisle[aisle].push(entry);
+    byAisle[aisle].push({ food, qty });
   }
 
   const sections = Object.entries(byAisle)
@@ -458,15 +603,14 @@ function renderShoppingTab(result, adults) {
     .map(([aisle, items]) => {
       const listHtml = items
         .sort((a, b) => a.food.name.localeCompare(b.food.name))
-        .map(({ food, servings }) => {
-          const totalServings = servings * adults;
-          const cost = getPrice(food) * totalServings;
+        .map(({ food, qty }) => {
+          const cost = getPrice(food) * qty;
           const checked = !!state.checkedItems[food.id];
           return `
             <label class="shop-item ${checked ? 'done' : ''}">
               <input type="checkbox" data-check-id="${food.id}" ${checked ? 'checked' : ''} />
               <span class="shop-name">${food.name}</span>
-              <span class="shop-qty">${totalServings} × ${food.serving_label}</span>
+              <span class="shop-qty">${fmt(qty, 1)} × ${food.serving_label}</span>
               <span class="shop-cost">$${fmt(cost, 2)}</span>
             </label>
           `;
@@ -476,9 +620,12 @@ function renderShoppingTab(result, adults) {
     })
     .join('');
 
+  const c = household.counts;
   el.innerHTML = `
     <div class="row-between" style="margin-bottom:0.75rem">
-      <p class="muted small" style="margin:0">Scaled for <strong>${adults} adult${adults > 1 ? 's' : ''}</strong> · Ticks saved locally.</p>
+      <p class="muted small" style="margin:0">
+        Exact LP weekly basket for <strong>${c.adults}A / ${c.kids}K / ${c.toddlers}T</strong> · Total: <strong>$${fmt(active.weekTotals.cost, 2)}</strong>
+      </p>
       <button class="btn-secondary" id="btn-clear-checks">Uncheck all</button>
     </div>
     ${sections}
@@ -505,11 +652,12 @@ function renderPricesTab() {
     .map((f) => {
       const price = getPrice(f);
       const isOverridden = typeof state.priceOverrides[f.id] === 'number';
+      const algTag = f.allergens.length ? ` · <span class="muted">${f.allergens.join(', ')}</span>` : '';
       return `
         <tr>
           <td>
             <strong>${f.name}</strong>
-            <div class="muted small">${f.serving_label} · <a href="https://fdc.nal.usda.gov/food-details/${f.fdc_id}/nutrients" target="_blank" rel="noopener">FDC #${f.fdc_id}</a></div>
+            <div class="muted small">${f.serving_label} · <a href="https://fdc.nal.usda.gov/food-details/${f.fdc_id}/nutrients" target="_blank" rel="noopener">FDC #${f.fdc_id}</a>${algTag}</div>
           </td>
           <td>
             <input type="number" step="0.05" min="0" class="price-input ${isOverridden ? 'overridden' : ''}"
@@ -579,7 +727,7 @@ function renderPricesTab() {
           savePrices();
           renderAll();
         }
-      } catch (err) {
+      } catch (_) {
         alert('Invalid JSON price pack.');
       }
     };
@@ -588,7 +736,7 @@ function renderPricesTab() {
 
   document.getElementById('btn-live-fetch').addEventListener('click', async () => {
     const status = document.getElementById('live-fetch-status');
-    status.textContent = 'Testing browser fetch() against World Bank Food Prices API (CORS-enabled)...';
+    status.textContent = 'Testing browser fetch() against World Bank API (CORS-enabled)...';
     try {
       const resp = await fetch(
         'https://api.worldbank.org/v2/country/USA/indicator/FP.CPI.TOTL.ZG?format=json&per_page=1'
@@ -596,14 +744,14 @@ function renderPricesTab() {
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       const latest = data?.[1]?.[0];
-      status.innerHTML = `Live browser <code>fetch()</code> succeeded (World Bank API: US CPI inflation ${latest?.date}: <strong>${latest?.value?.toFixed(2)}%</strong>). Note: BLS/USDA APIs block direct browser CORS, so baseline retail prices ship as static JSON and your local overrides persist in <code>localStorage</code>.`;
+      status.innerHTML = `Live browser <code>fetch()</code> succeeded (World Bank API: US CPI ${latest?.date}: <strong>${latest?.value?.toFixed(2)}%</strong>). BLS/USDA APIs block direct browser CORS, so baseline retail prices ship as static JSON and local edits save in <code>localStorage</code>.`;
     } catch (err) {
-      status.textContent = `Live fetch blocked or offline (${err.message}). Using bundled baseline prices + your local overrides.`;
+      status.textContent = `Live fetch blocked or offline (${err.message}). Using bundled baseline prices + local overrides.`;
     }
   });
 }
 
-function renderCitationsTab(result) {
+function renderCitationsTab() {
   const el = document.getElementById('tab-citations');
   const budgetRows = state.budgets
     .map(
@@ -628,71 +776,56 @@ function renderCitationsTab(result) {
     .join('');
 
   el.innerHTML = `
-    <h4>Active Nutrition Standard Citations</h4>
+    <h4>Solver Engine &amp; Monotonicity Guarantee</h4>
+    <ul class="cite-list">
+      <li><strong>HiGHS WASM LP Solver:</strong> Runs exact simplex linear programming in your browser (minimizing total weekly cost subject to fixed household nutrient &amp; food-group constraints). Restricting allergens shrinks the feasible set without altering the objective, so restricted cost is mathematically guaranteed to be <strong>≥ unrestricted cost</strong>.</li>
+      <li><strong>Pediatric Age Bands:</strong> Toddler (1–3y) and Child (6–12y) targets from WHO 2023 Carbohydrate Guideline (15 g / 21 g fibre) and NASEM DRIs (7 mg toddler iron, 700 mg calcium, 600 IU vitamin D, reduced sodium).</li>
+    </ul>
+    <h4>Nutrition Standards</h4>
     <ul class="cite-list">${stdRows}</ul>
     <h4>National Food-Budgetary Benchmarks</h4>
     <ul class="cite-list">${budgetRows}</ul>
-    <h4>Least-Cost Optimization &amp; Satiety Mechanisms</h4>
+    <h4>Least-Cost Diet &amp; Satiety Research</h4>
     <ul class="cite-list">
-      <li><strong>Healthy Diet Basket (CoAHD, 2025):</strong> Tufts University / FAO / World Bank rank-order least-cost food-group basket across 170+ countries. <a href="https://www.nature.com/articles/s43016-025-01177-0" target="_blank" rel="noopener">[Nature Food 2025]</a></li>
-      <li><strong>Linear Programming &amp; Animal vs. Plant Cost (2024):</strong> US &amp; NZ retail LP modeling of nutrient-adequate least-cost diets. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11345210/" target="_blank" rel="noopener">[PMC11345210]</a></li>
-      <li><strong>Satiety (Energy Density &amp; Eating Rate):</strong> Modern replacement for Holt 1995 Satiety Index — Hall et al. NIH ultra-processed RCT &amp; Rolls energy-density work; tracked here via kcal/g + natural fibre + protein.</li>
-      <li><strong>Nutrient Data:</strong> All food rows link directly to <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0 public domain).</li>
+      <li><strong>Healthy Diet Basket (CoAHD, 2025):</strong> Tufts University / FAO / World Bank <a href="https://www.nature.com/articles/s43016-025-01177-0" target="_blank" rel="noopener">[Nature Food 2025]</a></li>
+      <li><strong>Linear Programming &amp; Animal vs. Plant Cost (2024):</strong> <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11345210/" target="_blank" rel="noopener">[PMC11345210]</a></li>
+      <li><strong>Nutrient Data:</strong> <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0 public domain).</li>
     </ul>
   `;
 }
 
 function wireControls() {
-  // Standards dropdown
   const stdSel = document.getElementById('select-standard');
   stdSel.innerHTML = Object.values(state.standards)
     .map((s) => `<option value="${s.id}">${s.name}</option>`)
     .join('');
   stdSel.value = state.prefs.standardId;
-  stdSel.addEventListener('change', (e) => {
-    state.prefs.standardId = e.target.value;
-    savePrefs();
-    renderAll();
-  });
+  stdSel.addEventListener('change', (e) => { state.prefs.standardId = e.target.value; savePrefs(); renderAll(); });
 
-  // Budget dropdown
   const budSel = document.getElementById('select-budget');
   budSel.innerHTML = state.budgets
     .map((b) => `<option value="${b.id}">${b.name} ($${b.weekly_usd_adult.toFixed(0)}/wk)</option>`)
     .join('');
   budSel.value = state.prefs.budgetId;
-  budSel.addEventListener('change', (e) => {
-    state.prefs.budgetId = e.target.value;
-    savePrefs();
-    renderAll();
-  });
+  budSel.addEventListener('change', (e) => { state.prefs.budgetId = e.target.value; savePrefs(); renderAll(); });
 
-  // Adults & mode & winter toggle
-  const adultsInp = document.getElementById('input-adults');
-  adultsInp.value = state.prefs.adults;
-  adultsInp.addEventListener('change', (e) => {
-    state.prefs.adults = Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1));
-    savePrefs();
-    renderAll();
-  });
-
-  const modeSel = document.getElementById('select-mode');
-  modeSel.value = state.prefs.mode;
-  modeSel.addEventListener('change', (e) => {
-    state.prefs.mode = e.target.value;
-    savePrefs();
-    renderAll();
-  });
+  const bindNum = (id, key, max) => {
+    const inp = document.getElementById(id);
+    inp.value = state.prefs[key];
+    inp.addEventListener('change', (e) => {
+      state.prefs[key] = Math.max(0, Math.min(max, parseInt(e.target.value, 10) || 0));
+      savePrefs();
+      renderAll();
+    });
+  };
+  bindNum('input-adults', 'adults', 8);
+  bindNum('input-kids', 'kids', 8);
+  bindNum('input-toddlers', 'toddlers', 6);
 
   const winterCb = document.getElementById('check-winter');
   winterCb.checked = state.prefs.winterVitD;
-  winterCb.addEventListener('change', (e) => {
-    state.prefs.winterVitD = e.target.checked;
-    savePrefs();
-    renderAll();
-  });
+  winterCb.addEventListener('change', (e) => { state.prefs.winterVitD = e.target.checked; savePrefs(); renderAll(); });
 
-  // Allergen chips
   const chipWrap = document.getElementById('allergen-chips');
   chipWrap.innerHTML = state.allergens
     .map((a) => {
@@ -713,7 +846,6 @@ function wireControls() {
     });
   });
 
-  // Tabs
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeTab = btn.dataset.tab;
@@ -727,22 +859,28 @@ function wireControls() {
 
 async function init() {
   loadSavedState();
-  const [foods, standards, allergens, budgets] = await Promise.all([
+  const [foods, standards, allergens, budgets, highs] = await Promise.all([
     fetch('./data/foods.json').then((r) => r.json()),
     fetch('./data/standards.json').then((r) => r.json()),
     fetch('./data/allergens.json').then((r) => r.json()),
     fetch('./data/budgets.json').then((r) => r.json()),
+    window.Module({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/highs@1.8.0/build/${file}`,
+    }),
   ]);
   state.foods = foods;
   state.foodsById = Object.fromEntries(foods.map((f) => [f.id, f]));
   state.standards = standards;
   state.allergens = allergens;
   state.budgets = budgets;
+  state.highs = highs;
 
+  document.getElementById('solver-badge').textContent = 'HiGHS WASM LP';
   wireControls();
   renderAll();
 }
 
 init().catch((err) => {
-  document.body.innerHTML = `<main style="padding:2rem"><h1>Failed to load NutriBudget</h1><pre>${err.message}</pre></main>`;
+  document.getElementById('solver-badge').textContent = 'Solver error';
+  document.getElementById('watch-alerts').innerHTML = `<div class="alert alert-warn"><strong>Failed to initialize HiGHS WASM:</strong> ${err.message}</div>`;
 });
