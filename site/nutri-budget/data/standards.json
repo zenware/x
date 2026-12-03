@@ -1,0 +1,169 @@
+{
+  "convergence": {
+    "id": "convergence",
+    "name": "Independent Convergence (Default)",
+    "region": "Global / Multi-body",
+    "summary": "Targets where independent bodies (WHO, NASEM, EFSA, NNR 2023, UK SACN) agree without shared funding. Flags areas of divergence.",
+    "targets": {
+      "kcal": 2000,
+      "protein_g": 90,
+      "fiber_g": 28,
+      "sat_fat_pct_max": 10,
+      "sodium_mg_max": 2000,
+      "potassium_mg": 3510,
+      "iron_mg": 12,
+      "calcium_mg": 1000,
+      "zinc_mg": 11,
+      "vitD_iu": 600,
+      "folate_mcg": 400,
+      "b12_mcg": 2.4,
+      "vitE_mg": 15,
+      "vitC_mg": 90,
+      "iodine_mcg": 150,
+      "omega3_g": 1.1
+    },
+    "citations": [
+      { "label": "WHO 2023 Carbohydrate & Fibre Guideline", "url": "https://www.who.int/publications/i/item/9789240073593" },
+      { "label": "NASEM Dietary Reference Intakes (DRIs)", "url": "https://nap.nationalacademies.org/catalog/25353/dietary-reference-intakes-for-sodium-and-potassium" },
+      { "label": "Nordic Nutrition Recommendations 2023", "url": "https://pub.norden.org/nord2023-003/" },
+      { "label": "EFSA Dietary Reference Values", "url": "https://multimedia.efsa.europa.eu/drvs/index.htm" }
+    ]
+  },
+  "nasem": {
+    "id": "nasem",
+    "name": "US & Canada — NASEM DRIs",
+    "region": "United States / Canada",
+    "summary": "National Academies of Sciences, Engineering, and Medicine (formerly IOM) EAR/RDA/AI values. Structurally independent of USDA agricultural promotion.",
+    "targets": {
+      "kcal": 2000,
+      "protein_g": 60,
+      "fiber_g": 28,
+      "sat_fat_pct_max": 10,
+      "sodium_mg_max": 2300,
+      "potassium_mg": 3400,
+      "iron_mg": 8,
+      "calcium_mg": 1000,
+      "zinc_mg": 11,
+      "vitD_iu": 600,
+      "folate_mcg": 400,
+      "b12_mcg": 2.4,
+      "vitE_mg": 15,
+      "vitC_mg": 90,
+      "iodine_mcg": 150,
+      "omega3_g": 1.6
+    },
+    "citations": [
+      { "label": "NASEM DRI Summary Tables", "url": "https://www.ncbi.nlm.nih.gov/books/NBK545442/table/appJ_tab3/" }
+    ]
+  },
+  "nnr2023": {
+    "id": "nnr2023",
+    "name": "Nordics & Baltics — NNR 2023",
+    "region": "Nordic & Baltic Countries",
+    "summary": "Nordic Council of Ministers (2023). Highest methodological transparency; integrates systematic health reviews with environmental impact.",
+    "targets": {
+      "kcal": 2000,
+      "protein_g": 85,
+      "fiber_g": 25,
+      "sat_fat_pct_max": 10,
+      "sodium_mg_max": 2300,
+      "potassium_mg": 3500,
+      "iron_mg": 9,
+      "calcium_mg": 950,
+      "zinc_mg": 11,
+      "vitD_iu": 400,
+      "folate_mcg": 330,
+      "b12_mcg": 4.0,
+      "vitE_mg": 11,
+      "vitC_mg": 110,
+      "iodine_mcg": 150,
+      "omega3_g": 1.1
+    },
+    "citations": [
+      { "label": "Nordic Nutrition Recommendations 2023 (Full Report)", "url": "https://pub.norden.org/nord2023-003/" }
+    ]
+  },
+  "efsa": {
+    "id": "efsa",
+    "name": "European Union — EFSA DRVs",
+    "region": "European Union",
+    "summary": "European Food Safety Authority Population Reference Intakes (PRIs) and Adequate Intakes (AIs) from 32 scientific opinions.",
+    "targets": {
+      "kcal": 2000,
+      "protein_g": 62,
+      "fiber_g": 25,
+      "sat_fat_pct_max": 10,
+      "sodium_mg_max": 2000,
+      "potassium_mg": 3500,
+      "iron_mg": 11,
+      "calcium_mg": 950,
+      "zinc_mg": 11,
+      "vitD_iu": 600,
+      "folate_mcg": 330,
+      "b12_mcg": 4.0,
+      "vitE_mg": 13,
+      "vitC_mg": 110,
+      "iodine_mcg": 150,
+      "omega3_g": 1.1
+    },
+    "citations": [
+      { "label": "EFSA DRV Finder", "url": "https://multimedia.efsa.europa.eu/drvs/index.htm" }
+    ]
+  },
+  "sacn": {
+    "id": "sacn",
+    "name": "United Kingdom — SACN / COMA",
+    "region": "United Kingdom",
+    "summary": "UK Scientific Advisory Committee on Nutrition (SACN). Sets one of the highest adult fibre floors globally (30 g/day).",
+    "targets": {
+      "kcal": 2000,
+      "protein_g": 56,
+      "fiber_g": 30,
+      "sat_fat_pct_max": 10,
+      "sodium_mg_max": 2400,
+      "potassium_mg": 3500,
+      "iron_mg": 8.7,
+      "calcium_mg": 700,
+      "zinc_mg": 9.5,
+      "vitD_iu": 400,
+      "folate_mcg": 200,
+      "b12_mcg": 1.5,
+      "vitE_mg": 10,
+      "vitC_mg": 40,
+      "iodine_mcg": 140,
+      "omega3_g": 0.45
+    },
+    "citations": [
+      { "label": "UK SACN Carbohydrates & Health (2015)", "url": "https://www.gov.uk/government/publications/sacn-carbohydrates-and-health-report" },
+      { "label": "UK Government Dietary Recommendations", "url": "https://www.gov.uk/government/publications/the-eatwell-guide" }
+    ]
+  },
+  "who": {
+    "id": "who",
+    "name": "Global — WHO / FAO",
+    "region": "Global",
+    "summary": "World Health Organization GRADE-assessed guidelines: ≥25 g/day naturally occurring fibre, <2,000 mg sodium, ≥3,510 mg potassium, <10% sat fat.",
+    "targets": {
+      "kcal": 2000,
+      "protein_g": 62,
+      "fiber_g": 25,
+      "sat_fat_pct_max": 10,
+      "sodium_mg_max": 2000,
+      "potassium_mg": 3510,
+      "iron_mg": 14,
+      "calcium_mg": 1000,
+      "zinc_mg": 11,
+      "vitD_iu": 600,
+      "folate_mcg": 400,
+      "b12_mcg": 2.4,
+      "vitE_mg": 10,
+      "vitC_mg": 45,
+      "iodine_mcg": 150,
+      "omega3_g": 1.1
+    },
+    "citations": [
+      { "label": "WHO Carbohydrate Intake Guideline (2023)", "url": "https://www.who.int/publications/i/item/9789240073593" },
+      { "label": "WHO Sodium & Potassium Guidelines", "url": "https://www.who.int/publications/i/item/9789241504829" }
+    ]
+  }
+}

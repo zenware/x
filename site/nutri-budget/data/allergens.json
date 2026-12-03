@@ -1,0 +1,74 @@
+[
+  {
+    "id": "gluten",
+    "name": "Gluten / Wheat",
+    "watch_nutrients": ["fiber_g", "iron_mg", "folate_mcg", "zinc_mg", "calcium_mg", "vitD_iu"],
+    "evidence": "strong",
+    "mechanism": "Commercial GF breads/pastas are refined starches that are rarely fortified with iron, folate, or B vitamins unlike wheat flour, and carry less fibre. Fix: build on naturally GF whole foods (legumes, corn masa, potatoes, oats, rice).",
+    "citation": { "label": "Nutritional management of food allergies (PMC11250445)", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11250445/" }
+  },
+  {
+    "id": "dairy",
+    "name": "Dairy / Cow's Milk",
+    "watch_nutrients": ["calcium_mg", "vitD_iu", "b12_mcg", "iodine_mcg"],
+    "evidence": "strong",
+    "mechanism": "Cow's milk is the single largest dietary source of calcium, riboflavin, and iodine in Western diets; elimination without fortified replacements or bone-in fish/greens reliably causes calcium & vitamin D shortfalls.",
+    "citation": { "label": "Food Allergy & Intolerance: Nutritional Concerns (PMC8152468)", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8152468/" }
+  },
+  {
+    "id": "fish",
+    "name": "Finfish",
+    "watch_nutrients": ["omega3_g", "vitD_iu", "iodine_mcg"],
+    "evidence": "moderate",
+    "mechanism": "Removes the primary whole-food source of preformed EPA/DHA omega-3 and natural dietary vitamin D, plus a major iodine source. Fix: flax/chia/walnuts for ALA (or algae EPA/DHA), iodized salt, and winter vitamin D3.",
+    "citation": { "label": "Nutritional management of food allergies (PMC9853442)", "url": "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9853442/" }
+  },
+  {
+    "id": "shellfish",
+    "name": "Shellfish",
+    "watch_nutrients": ["zinc_mg", "b12_mcg", "iodine_mcg"],
+    "evidence": "low",
+    "mechanism": "Shellfish is uniquely dense in zinc, copper, B12, and iodine, though omnivores easily cover these via red meat, poultry, dairy, legumes, and pumpkin seeds.",
+    "citation": { "label": "USDA FoodData Central Mineral Profiles", "url": "https://fdc.nal.usda.gov/" }
+  },
+  {
+    "id": "egg",
+    "name": "Eggs",
+    "watch_nutrients": ["b12_mcg", "vitD_iu", "protein_g"],
+    "evidence": "moderate",
+    "mechanism": "Removes a cheap, high-bioavailability source of choline, vitamin D, and B12. Easily compensated by fish, meat, legumes, and dairy unless combined with milk/meat avoidance.",
+    "citation": { "label": "Pediatric Food Allergy Nutritional Impact (PMC11205075)", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11205075/" }
+  },
+  {
+    "id": "soy",
+    "name": "Soy",
+    "watch_nutrients": ["protein_g", "calcium_mg", "iron_mg"],
+    "evidence": "low",
+    "mechanism": "Minimal deficiency risk in omnivorous diets; becomes load-bearing only when combined with dairy-free or plant-based diets (since tofu/soy milk are the main high-protein, calcium-set plant staples).",
+    "citation": { "label": "Nutritional management of food allergies (PMC11250445)", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11250445/" }
+  },
+  {
+    "id": "tree_nut",
+    "name": "Tree Nuts",
+    "watch_nutrients": ["vitE_mg", "omega3_g"],
+    "evidence": "low",
+    "mechanism": "Removes a concentrated source of vitamin E and unsaturated fats. Easily replaced by sunflower seeds, pumpkin seeds, olive oil, and avocado.",
+    "citation": { "label": "Food Allergy & Intolerance Review (PMC8152468)", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8152468/" }
+  },
+  {
+    "id": "peanut",
+    "name": "Peanuts",
+    "watch_nutrients": ["vitE_mg", "folate_mcg"],
+    "evidence": "low",
+    "mechanism": "No unique deficiency on its own; peanuts are mainly a low-cost calorie/protein/vitamin E lever. Replace with beans, lentils, and sunflower/pumpkin seeds.",
+    "citation": { "label": "Food Allergy & Intolerance Review (PMC8152468)", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8152468/" }
+  },
+  {
+    "id": "sesame",
+    "name": "Sesame",
+    "watch_nutrients": ["calcium_mg", "zinc_mg"],
+    "evidence": "low",
+    "mechanism": "Low deficiency risk in most diets; tahini/sesame is a useful non-dairy calcium source, easily replaced by leafy greens, dairy, or canned bone-in fish.",
+    "citation": { "label": "USDA FoodData Central Mineral Profiles", "url": "https://fdc.nal.usda.gov/" }
+  }
+]

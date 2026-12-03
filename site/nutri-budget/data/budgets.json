@@ -1,0 +1,58 @@
+[
+  {
+    "id": "usda_thrifty",
+    "name": "US — USDA Thrifty Food Plan",
+    "country": "United States",
+    "weekly_usd_adult": 70.50,
+    "notes": "Legal baseline for SNAP benefits; updated monthly by USDA CNPP for a reference adult.",
+    "url": "https://www.fns.usda.gov/research/cnpp/usda-food-plans/cost-food-monthly-reports"
+  },
+  {
+    "id": "usda_low",
+    "name": "US — USDA Low-Cost Food Plan",
+    "country": "United States",
+    "weekly_usd_adult": 88.00,
+    "notes": "Second-lowest USDA CNPP tier; allows more fresh produce and varied animal proteins.",
+    "url": "https://www.fns.usda.gov/research/cnpp/usda-food-plans/cost-food-monthly-reports"
+  },
+  {
+    "id": "usda_moderate",
+    "name": "US — USDA Moderate-Cost Plan",
+    "country": "United States",
+    "weekly_usd_adult": 109.50,
+    "notes": "Mid-tier US household food budget benchmark.",
+    "url": "https://www.fns.usda.gov/research/cnpp/usda-food-plans/cost-food-monthly-reports"
+  },
+  {
+    "id": "coahd_global",
+    "name": "Global — FAO / Tufts CoAHD Healthy Diet Basket",
+    "country": "Global (PPP)",
+    "weekly_usd_adult": 31.50,
+    "notes": "Least-cost Healthy Diet Basket across 170+ countries (Nature Food 2025; ~$4.50/day PPP in high-income markets).",
+    "url": "https://www.nature.com/articles/s43016-025-01177-0"
+  },
+  {
+    "id": "canada_nnfb",
+    "name": "Canada — Health Canada NNFB",
+    "country": "Canada",
+    "weekly_usd_adult": 68.00,
+    "notes": "National Nutritious Food Basket (~$95 CAD/wk converted to USD) aligned with Canada's Food Guide.",
+    "url": "https://www.canada.ca/en/health-canada/services/food-nutrition/food-nutrition-surveillance/national-nutritious-food-basket.html"
+  },
+  {
+    "id": "uk_mis",
+    "name": "UK — JRF Minimum Income Standard",
+    "country": "United Kingdom",
+    "weekly_usd_adult": 64.00,
+    "notes": "Joseph Rowntree Foundation socially acceptable nutritious weekly food basket (~£50/wk converted to USD).",
+    "url": "https://www.jrf.org.uk/cost-of-living/minimum-income-standard"
+  },
+  {
+    "id": "aus_asap",
+    "name": "Australia — Healthy Diets ASAP",
+    "country": "Australia",
+    "weekly_usd_adult": 74.00,
+    "notes": "Standardized University of Queensland protocol comparing healthy vs. current retail basket costs.",
+    "url": "https://www.healthydietsasap.com.au/"
+  }
+]

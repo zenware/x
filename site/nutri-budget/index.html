@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NutriBudget — Client-Side Least-Cost Nutrition Planner</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #0f1115;
+        --fg: #e7eaf0;
+        --muted: #98a2b3;
+        --card: #171a21;
+        --border: #272c36;
+        --accent: #60a5fa;
+        --good: #34d399;
+        --warn: #fbbf24;
+        --bad: #f87171;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f8fafc;
+          --fg: #0f172a;
+          --muted: #475569;
+          --card: #ffffff;
+          --border: #e2e8f0;
+          --accent: #2563eb;
+          --good: #059669;
+          --warn: #d97706;
+          --bad: #dc2626;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        line-height: 1.5;
+      }
+      main {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 1.5rem 1rem 4rem;
+      }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .crumb { font-size: 0.85rem; color: var(--muted); margin-bottom: 0.5rem; }
+      h1 { margin: 0 0 0.25rem; font-size: 1.75rem; letter-spacing: -0.02em; }
+      .subtitle { margin: 0 0 1.25rem; color: var(--muted); font-size: 0.95rem; }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1rem;
+        margin-bottom: 1rem;
+      }
+      .controls-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 0.9rem;
+      }
+      label.field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      select, input[type="number"] {
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.45rem 0.6rem;
+        font-size: 0.92rem;
+      }
+      .chips-label {
+        font-size: 0.82rem;
+        color: var(--muted);
+        margin-bottom: 0.4rem;
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+      }
+      .chip {
+        background: var(--bg);
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 0.3rem 0.7rem;
+        font-size: 0.82rem;
+        cursor: pointer;
+      }
+      .chip.active {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+        border-color: var(--accent);
+        color: var(--fg);
+        font-weight: 600;
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+      }
+      .kpi {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 0.9rem 1rem;
+      }
+      .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+      .kpi-val { font-size: 1.55rem; font-weight: 700; margin: 0.15rem 0; }
+      .kpi-sub { font-size: 0.82rem; color: var(--muted); }
+      .good { color: var(--good); }
+      .warn { color: var(--warn); }
+      .alert {
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        background: var(--card);
+        border-radius: 8px;
+        padding: 0.65rem 0.85rem;
+        font-size: 0.86rem;
+        margin-bottom: 0.5rem;
+      }
+      .alert-good { border-left-color: var(--good); }
+      .alert-warn { border-left-color: var(--warn); }
+      .badge {
+        display: inline-block;
+        font-size: 0.7rem;
+        padding: 0.1rem 0.45rem;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        vertical-align: middle;
+        margin-left: 0.25rem;
+      }
+      .badge-watch { border-color: var(--warn); color: var(--warn); }
+      .tabs {
+        display: flex;
+        gap: 0.4rem;
+        overflow-x: auto;
+        margin: 1rem 0 0.75rem;
+        padding-bottom: 0.2rem;
+      }
+      .tab-btn {
+        background: var(--card);
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.45rem 0.85rem;
+        font-size: 0.88rem;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .tab-btn.active {
+        border-color: var(--accent);
+        color: var(--fg);
+        font-weight: 600;
+      }
+      .week-grid { display: grid; gap: 0.75rem; }
+      .day-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 0.9rem 1rem;
+      }
+      .day-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.75rem;
+        margin-bottom: 0.6rem;
+        flex-wrap: wrap;
+      }
+      .day-head h3 { margin: 0; font-size: 1.02rem; }
+      .day-head h3 span { color: var(--accent); }
+      .day-meta { text-align: right; font-size: 0.82rem; color: var(--muted); }
+      .day-meta strong { display: block; font-size: 1rem; color: var(--fg); }
+      .meals-list { display: grid; gap: 0.35rem; }
+      .meal-row {
+        display: grid;
+        grid-template-columns: 78px 1fr;
+        gap: 0.5rem;
+        font-size: 0.88rem;
+        border-top: 1px solid var(--border);
+        padding-top: 0.35rem;
+      }
+      .meal-label { color: var(--muted); text-transform: capitalize; font-weight: 600; font-size: 0.8rem; }
+      .muted { color: var(--muted); }
+      .small { font-size: 0.82rem; }
+      .table-wrap { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+      th, td { text-align: left; padding: 0.55rem 0.5rem; border-bottom: 1px solid var(--border); }
+      th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+      .bar-wrap { width: 110px; height: 7px; background: var(--bg); border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 0.4rem; }
+      .bar { height: 100%; border-radius: 999px; }
+      .bar-good { background: var(--good); }
+      .bar-warn { background: var(--warn); }
+      .bar-bad { background: var(--bad); }
+      .aisle-group { margin-bottom: 1rem; }
+      .aisle-group h4 { margin: 0 0 0.4rem; font-size: 0.88rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.03em; }
+      .shop-item {
+        display: grid;
+        grid-template-columns: 22px 1fr auto auto;
+        gap: 0.5rem;
+        align-items: center;
+        padding: 0.45rem 0.5rem;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.88rem;
+        cursor: pointer;
+      }
+      .shop-item.done { opacity: 0.48; text-decoration: line-through; }
+      .shop-qty { color: var(--muted); font-size: 0.82rem; }
+      .shop-cost { font-weight: 600; min-width: 52px; text-align: right; }
+      .row-between { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+      .price-toolbar { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.65rem; }
+      .btn-secondary {
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.35rem 0.7rem;
+        font-size: 0.82rem;
+        cursor: pointer;
+      }
+      .btn-secondary:hover { border-color: var(--accent); }
+      .price-input { width: 88px; }
+      .price-input.overridden { border-color: var(--accent); }
+      .cite-list { padding-left: 1.2rem; margin: 0.35rem 0 1rem; font-size: 0.88rem; }
+      .cite-list li { margin-bottom: 0.45rem; }
+      footer {
+        margin-top: 2rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--border);
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="crumb"><a href="../">← zenware/x</a></div>
+      <h1>NutriBudget <span class="badge">v0 prototype</span></h1>
+      <p class="subtitle">
+        100% client-side least-cost theme-week meal planner. Compares real whole-food staples against
+        international nutrition standards, national food budgets, and allergen-specific nutrient gaps.
+      </p>
+
+      <section class="panel" aria-label="Controls">
+        <div class="controls-grid">
+          <label class="field">
+            Nutrition Standard
+            <select id="select-standard"></select>
+          </label>
+          <label class="field">
+            Budget Benchmark
+            <select id="select-budget"></select>
+          </label>
+          <label class="field">
+            Optimization Priority
+            <select id="select-mode">
+              <option value="balanced">Balanced (nutrition + cost)</option>
+              <option value="cheapest">Strict least-cost</option>
+            </select>
+          </label>
+          <label class="field">
+            Adult Equivalents
+            <input type="number" id="input-adults" min="1" max="10" value="1" />
+          </label>
+        </div>
+
+        <div class="chips-label">
+          <span>Exclude Allergens (auto-flags researched nutrient gaps):</span>
+          <label style="cursor:pointer; color:var(--fg)">
+            <input type="checkbox" id="check-winter" checked />
+            High-latitude Winter (&gt;35°N, low UVB Vit D)
+          </label>
+        </div>
+        <div class="chips" id="allergen-chips"></div>
+      </section>
+
+      <section class="kpis" aria-label="Weekly summary">
+        <div class="kpi">
+          <div class="kpi-label">Weekly Cost</div>
+          <div class="kpi-val" id="kpi-cost">—</div>
+          <div class="kpi-sub" id="kpi-cost-sub"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Daily Energy &amp; Satiety</div>
+          <div class="kpi-val" id="kpi-kcal">—</div>
+          <div class="kpi-sub" id="kpi-kcal-sub"></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Standard Targets Met</div>
+          <div class="kpi-val" id="kpi-score">—</div>
+          <div class="kpi-sub" id="kpi-score-sub"></div>
+        </div>
+      </section>
+
+      <section id="watch-alerts" aria-label="Nutrient watch alerts"></section>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="plan">7-Day Theme Plan</button>
+        <button class="tab-btn" data-tab="nutrients">Nutrient Audit</button>
+        <button class="tab-btn" data-tab="shopping">Shopping List</button>
+        <button class="tab-btn" data-tab="prices">Local Prices</button>
+        <button class="tab-btn" data-tab="citations">Standards &amp; Sources</button>
+      </nav>
+
+      <section id="tab-plan" class="tab-panel"></section>
+      <section id="tab-nutrients" class="tab-panel panel" hidden></section>
+      <section id="tab-shopping" class="tab-panel panel" hidden></section>
+      <section id="tab-prices" class="tab-panel panel" hidden></section>
+      <section id="tab-citations" class="tab-panel panel" hidden></section>
+
+      <footer>
+        Runs 100% locally in your browser · Zero backend · Educational planning tool, not medical nutrition therapy ·
+        <a href="https://github.com/zenware/x/tree/main/site/nutri-budget">Source</a>
+      </footer>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
