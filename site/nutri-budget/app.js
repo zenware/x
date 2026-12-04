@@ -1,7 +1,9 @@
 /* NutriBudget v1 — Client-Side HiGHS WASM LP Nutrition & Cuisine-Week Planner
- * The objective and constraints are fixed for a given diet pattern, food-dislike set,
- * and cuisine strategy. Adding an allergen exclusion only removes columns, so the
- * restricted optimum can NEVER be cheaper than the unrestricted optimum.
+ * Main pass: minimize food cost subject to nutrient floors/ceilings and food-group
+ * minimums. Diet pattern, food dislikes, and cuisine strategy change the eligible set;
+ * allergens only remove foods. A feasible restricted cost can therefore never be lower
+ * than the unrestricted cost. If food-only targets cannot be met, a labelled
+ * minimum-shortfall fallback runs and the allergen premium is reported as n/a.
  */
 
 const STORAGE_KEYS = {
@@ -199,46 +201,111 @@ function getWatchedNutrients() {
   return watched;
 }
 
+function isTargetMet(meta, val, tgt) {
+  const eps = 1e-4 * Math.max(1, Math.abs(tgt));
+  return meta.dir === 'max' ? val <= tgt * 1.01 + eps : val >= tgt * 0.95 - eps;
+}
+
+function getTargetShortfalls(dailyAvg, household) {
+  const gaps = [];
+  for (const m of NUTRIENT_META) {
+    const val = dailyAvg[m.key] || 0;
+    const tgt = household.daily[m.targetKey || m.key];
+    if (!isTargetMet(m, val, tgt)) gaps.push({ ...m, val, tgt });
+  }
+  return gaps;
+}
+
+function emptyWeekTotals() {
+  return {
+    cost: 0, kcal: 0, protein_g: 0, carb_g: 0, fat_g: 0, sat_fat_g: 0, fiber_g: 0,
+    sodium_mg: 0, potassium_mg: 0, iron_mg: 0, calcium_mg: 0, zinc_mg: 0,
+    vitD_iu: 0, folate_mcg: 0, b12_mcg: 0, vitE_mg: 0, vitC_mg: 0, iodine_mcg: 0, omega3_g: 0,
+    grams: 0,
+  };
+}
+
 /**
- * Solve exact minimum-cost weekly diet via HiGHS WASM LP.
- * Objective is strictly: Minimize sum(price_i * x_i) + sum(M_k * slack_k)
- * Diet pattern, food dislikes, and cuisine pantry quotas change only the eligible set
- * and add fixed constraints. Toggling allergens still only removes columns, so
- *   cost(restricted) >= cost(unrestricted)  ALWAYS.
+ * Two-pass solve:
+ *  1. Hard pass — nutrient floors/ceilings and food-group minimums are constraints,
+ *     objective is food cost only. This is the true minimum cost that meets targets,
+ *     so relaxing an allergen can never increase it.
+ *  2. Fallback pass — only used when the hard pass is infeasible. Adds normalized
+ *     shortfall slacks so the page can still show a minimum-shortfall basket. The
+ *     fallback is labelled and never used for the allergen-cost baseline.
  */
 function solveLP(excludedAllergens, household) {
+  const hard = solveLPCore(excludedAllergens, household, false);
+  if (hard.status === 'Optimal' && !hard.hardIncomplete) {
+    return { ...hard, nutrientShortfalls: [], groupShortfalls: [], feasible: true };
+  }
+  const soft = solveLPCore(excludedAllergens, household, true);
+  return { ...soft, feasible: false };
+}
+
+function solveLPCore(excludedAllergens, household, soft) {
   const eligible = getEligibleFoods(excludedAllergens);
   const E_week = household.daily.kcal * 7;
   const er = household.energyRatio;
-
-  const objTerms = [];
-  for (const f of eligible) {
-    const p = getPrice(f);
-    objTerms.push(`${p.toFixed(4)} x_${f.id}`);
-  }
-
   const minNutrients = NUTRIENT_META.filter((m) => m.dir === 'min');
-  for (const m of minNutrients) {
-    const weekTarget = household.daily[m.key] * 7;
-    const unitPenalty = 200 / Math.max(1, weekTarget);
-    objTerms.push(`${unitPenalty.toFixed(6)} s_${m.key}`);
-  }
-  objTerms.push(`0.05 s_kcal_lo`);
-  objTerms.push(`0.05 s_kcal_hi`);
+  const groupSpecs = [
+    { name: 'legume', groups: ['legume'], target: 5 * er },
+    { name: 'grain', groups: ['grain_starch'], target: 12 * er },
+    { name: 'veg_all', groups: ['veg_leafy', 'veg_cruciferous', 'veg_other'], target: 18 * er },
+    { name: 'veg_leafy', groups: ['veg_leafy'], target: 5 * er },
+    { name: 'veg_cruc', groups: ['veg_cruciferous'], target: 5 * er },
+    { name: 'fruit', groups: ['fruit'], target: 10 * er },
+  ];
 
+  if (eligible.length === 0) {
+    const weekTotals = emptyWeekTotals();
+    const dailyAvg = {};
+    for (const [k, v] of Object.entries(weekTotals)) dailyAvg[k] = v / 7;
+    dailyAvg.sat_fat_pct = 0;
+    dailyAvg.energy_density = 0;
+    return {
+      status: 'Infeasible',
+      objective: 0,
+      quantities: {},
+      weekTotals,
+      dailyAvg,
+      groupShortfalls: groupSpecs.map((s) => ({ name: s.name, achieved: 0, target: s.target })),
+      nutrientShortfalls: getTargetShortfalls(dailyAvg, household),
+      mode: soft ? 'soft' : 'hard',
+      hardIncomplete: !soft,
+    };
+  }
+
+  const objTerms = eligible.map((f) => `${getPrice(f).toFixed(4)} x_${f.id}`);
   const constraints = [];
+  const penaltyFor = (target) => (200 / Math.max(1, target)).toFixed(6);
+  let hardIncomplete = false;
 
   const kcalSum = eligible.map((f) => `${f.kcal} x_${f.id}`).join(' + ');
-  constraints.push(` c_kcal_lo: ${kcalSum} + 1 s_kcal_lo >= ${(E_week * 0.97).toFixed(2)}`);
-  constraints.push(` c_kcal_hi: ${kcalSum} - 1 s_kcal_hi <= ${(E_week * 1.03).toFixed(2)}`);
+  if (soft) {
+    objTerms.push(`0.05 s_kcal_lo`, `0.05 s_kcal_hi`);
+    constraints.push(` c_kcal_lo: ${kcalSum} + 1 s_kcal_lo >= ${(E_week * 0.97).toFixed(2)}`);
+    constraints.push(` c_kcal_hi: ${kcalSum} - 1 s_kcal_hi <= ${(E_week * 1.03).toFixed(2)}`);
+  } else {
+    constraints.push(` c_kcal_lo: ${kcalSum} >= ${(E_week * 0.97).toFixed(2)}`);
+    constraints.push(` c_kcal_hi: ${kcalSum} <= ${(E_week * 1.03).toFixed(2)}`);
+  }
 
   for (const m of minNutrients) {
+    const target = household.daily[m.key] * 7;
+    const floor = target * 0.95;
     const terms = eligible
       .filter((f) => (f[m.key] || 0) > 0)
       .map((f) => `${f[m.key]} x_${f.id}`);
-    const lhs = terms.length > 0 ? terms.join(' + ') + ` + 1 s_${m.key}` : `1 s_${m.key}`;
-    const rhs = (household.daily[m.key] * 7).toFixed(2);
-    constraints.push(` c_${m.key}: ${lhs} >= ${rhs}`);
+    if (soft) {
+      objTerms.push(`${penaltyFor(target)} s_${m.key}`);
+      const lhs = terms.length > 0 ? `${terms.join(' + ')} + 1 s_${m.key}` : `1 s_${m.key}`;
+      constraints.push(` c_${m.key}: ${lhs} >= ${floor.toFixed(2)}`);
+    } else if (terms.length > 0) {
+      constraints.push(` c_${m.key}: ${terms.join(' + ')} >= ${floor.toFixed(2)}`);
+    } else {
+      hardIncomplete = true;
+    }
   }
 
   const satTerms = eligible
@@ -246,7 +313,12 @@ function solveLP(excludedAllergens, household) {
     .map((f) => `${(f.sat_fat_g * 9).toFixed(2)} x_${f.id}`);
   if (satTerms.length > 0) {
     const maxSatKcal = E_week * (household.daily.sat_fat_pct_max / 100);
-    constraints.push(` c_satfat: ${satTerms.join(' + ')} <= ${maxSatKcal.toFixed(2)}`);
+    if (soft) {
+      objTerms.push(`${penaltyFor(maxSatKcal)} s_satfat`);
+      constraints.push(` c_satfat: ${satTerms.join(' + ')} - 1 s_satfat <= ${(maxSatKcal * 1.01).toFixed(2)}`);
+    } else {
+      constraints.push(` c_satfat: ${satTerms.join(' + ')} <= ${(maxSatKcal * 1.01).toFixed(2)}`);
+    }
   }
 
   const naTerms = eligible
@@ -254,23 +326,28 @@ function solveLP(excludedAllergens, household) {
     .map((f) => `${f.sodium_mg} x_${f.id}`);
   if (naTerms.length > 0) {
     const maxNa = household.daily.sodium_mg_max * 7;
-    constraints.push(` c_sodium: ${naTerms.join(' + ')} <= ${maxNa.toFixed(2)}`);
+    if (soft) {
+      objTerms.push(`${penaltyFor(maxNa)} s_sodium`);
+      constraints.push(` c_sodium: ${naTerms.join(' + ')} - 1 s_sodium <= ${(maxNa * 1.01).toFixed(2)}`);
+    } else {
+      constraints.push(` c_sodium: ${naTerms.join(' + ')} <= ${(maxNa * 1.01).toFixed(2)}`);
+    }
   }
 
-  const addGroupMin = (name, groups, minPerAdultEq) => {
-    const terms = eligible.filter((f) => groups.includes(f.group)).map((f) => `1 x_${f.id}`);
-    const target = minPerAdultEq * er;
-    const slack = `s_grp_${name}`;
-    objTerms.push(`${(200 / Math.max(1, target)).toFixed(6)} ${slack}`);
-    const lhs = terms.length > 0 ? `${terms.join(' + ')} + 1 ${slack}` : `1 ${slack}`;
-    constraints.push(` c_grp_${name}: ${lhs} >= ${target.toFixed(2)}`);
-  };
-  addGroupMin('legume', ['legume'], 5);
-  addGroupMin('grain', ['grain_starch'], 12);
-  addGroupMin('veg_all', ['veg_leafy', 'veg_cruciferous', 'veg_other'], 18);
-  addGroupMin('veg_leafy', ['veg_leafy'], 5);
-  addGroupMin('veg_cruc', ['veg_cruciferous'], 5);
-  addGroupMin('fruit', ['fruit'], 10);
+  for (const spec of groupSpecs) {
+    const terms = eligible
+      .filter((f) => spec.groups.includes(f.group))
+      .map((f) => `1 x_${f.id}`);
+    if (soft) {
+      objTerms.push(`${penaltyFor(spec.target)} s_grp_${spec.name}`);
+      const lhs = terms.length > 0 ? `${terms.join(' + ')} + 1 s_grp_${spec.name}` : `1 s_grp_${spec.name}`;
+      constraints.push(` c_grp_${spec.name}: ${lhs} >= ${spec.target.toFixed(2)}`);
+    } else if (terms.length > 0) {
+      constraints.push(` c_grp_${spec.name}: ${terms.join(' + ')} >= ${spec.target.toFixed(2)}`);
+    } else {
+      hardIncomplete = true;
+    }
+  }
 
   const bounds = [];
   for (const f of eligible) {
@@ -285,7 +362,7 @@ function solveLP(excludedAllergens, household) {
 
   const lpText = [
     'Minimize',
-    ' obj: ' + objTerms.join(' + '),
+    ' obj: ' + (objTerms.length > 0 ? objTerms.join(' + ') : '0'),
     'Subject To',
     ...constraints,
     'Bounds',
@@ -295,12 +372,7 @@ function solveLP(excludedAllergens, household) {
 
   const sol = state.highs.solve(lpText);
   const quantities = {};
-  const weekTotals = {
-    cost: 0, kcal: 0, protein_g: 0, carb_g: 0, fat_g: 0, sat_fat_g: 0, fiber_g: 0,
-    sodium_mg: 0, potassium_mg: 0, iron_mg: 0, calcium_mg: 0, zinc_mg: 0,
-    vitD_iu: 0, folate_mcg: 0, b12_mcg: 0, vitE_mg: 0, vitC_mg: 0, iodine_mcg: 0, omega3_g: 0,
-    grams: 0,
-  };
+  const weekTotals = emptyWeekTotals();
 
   for (const f of eligible) {
     const col = sol.Columns?.[`x_${f.id}`];
@@ -321,12 +393,31 @@ function solveLP(excludedAllergens, household) {
   dailyAvg.sat_fat_pct = dailyAvg.kcal > 0 ? ((dailyAvg.sat_fat_g * 9) / dailyAvg.kcal) * 100 : 0;
   dailyAvg.energy_density = dailyAvg.grams > 0 ? dailyAvg.kcal / dailyAvg.grams : 0;
 
+  const groupShortfalls = groupSpecs
+    .map((spec) => {
+      const ids = new Set(
+        eligible.filter((f) => spec.groups.includes(f.group)).map((f) => f.id)
+      );
+      let achieved = 0;
+      for (const [id, q] of Object.entries(quantities)) {
+        if (ids.has(id)) achieved += q;
+      }
+      return achieved + 1e-4 * Math.max(1, spec.target) < spec.target
+        ? { name: spec.name, achieved, target: spec.target }
+        : null;
+    })
+    .filter(Boolean);
+
   return {
     status: sol.Status,
     objective: sol.ObjectiveValue,
     quantities,
     weekTotals,
     dailyAvg,
+    groupShortfalls,
+    nutrientShortfalls: getTargetShortfalls(dailyAvg, household),
+    mode: soft ? 'soft' : 'hard',
+    hardIncomplete: soft ? false : hardIncomplete,
   };
 }
 
@@ -430,44 +521,87 @@ function renderAll() {
   const budgetWeekly = budget.weekly_usd_adult * household.budgetWeight;
   const budgetDiff = active.weekTotals.cost - budgetWeekly;
 
-  const premiumUsd = Math.max(0, active.weekTotals.cost - unrestricted.weekTotals.cost);
+  const noAllergens = state.prefs.excludedAllergens.length === 0;
+  const comparable = unrestricted.feasible && active.feasible;
+  const premiumUsd = comparable
+    ? Math.max(0, active.weekTotals.cost - unrestricted.weekTotals.cost)
+    : null;
   const premiumPct =
-    unrestricted.weekTotals.cost > 0 ? (premiumUsd / unrestricted.weekTotals.cost) * 100 : 0;
+    comparable && unrestricted.weekTotals.cost > 0
+      ? (premiumUsd / unrestricted.weekTotals.cost) * 100
+      : null;
 
+  const costLabel = document.getElementById('kpi-cost-label');
+  if (costLabel) {
+    costLabel.textContent = active.feasible
+      ? 'Minimum Weekly Cost (targets met)'
+      : 'Minimum-Shortfall Weekly Cost';
+  }
   document.getElementById('kpi-cost').textContent = `$${fmt(active.weekTotals.cost, 2)}`;
   document.getElementById('kpi-cost-sub').textContent =
-    `$${fmt(active.dailyAvg.cost, 2)}/day · ${budgetDiff <= 0 ? `$${fmt(Math.abs(budgetDiff), 2)} under` : `$${fmt(budgetDiff, 2)} over`} ${budget.name.split('—')[1]?.trim() || budget.name}`;
+    `$${fmt(active.dailyAvg.cost, 2)}/day · ${budgetDiff <= 0 ? `$${fmt(Math.abs(budgetDiff), 2)} under` : `$${fmt(budgetDiff, 2)} over`} ${budget.name.split('—')[1]?.trim() || budget.name}${active.feasible ? '' : ' · fallback estimate — targets short'}`;
   document.getElementById('kpi-cost-sub').className = 'kpi-sub ' + (budgetDiff <= 0 ? 'good' : 'warn');
 
-  document.getElementById('kpi-premium').textContent =
-    state.prefs.excludedAllergens.length === 0 ? '$0.00' : `+$${fmt(premiumUsd, 2)}/wk`;
-  document.getElementById('kpi-premium-sub').textContent =
-    state.prefs.excludedAllergens.length === 0
-      ? 'Unrestricted baseline (minimum possible)'
-      : `+${fmt(premiumPct, 1)}% vs. unrestricted ($${fmt(unrestricted.weekTotals.cost, 2)}/wk)`;
-  document.getElementById('kpi-premium-sub').className =
-    'kpi-sub ' + (premiumPct > 10 ? 'warn' : '');
+  const premiumEl = document.getElementById('kpi-premium');
+  const premiumSubEl = document.getElementById('kpi-premium-sub');
+  if (noAllergens) {
+    premiumEl.textContent = '$0.00';
+    premiumSubEl.textContent = 'No allergens excluded';
+    premiumSubEl.className = 'kpi-sub';
+  } else if (comparable) {
+    premiumEl.textContent = `+$${fmt(premiumUsd, 2)}/wk`;
+    premiumSubEl.textContent =
+      premiumUsd < 0.005
+        ? 'No cost effect — the cheapest target-meeting basket already avoids these foods'
+        : `+${fmt(premiumPct, 1)}% vs. unrestricted ($${fmt(unrestricted.weekTotals.cost, 2)}/wk)`;
+    premiumSubEl.className = 'kpi-sub ' + (premiumPct > 10 ? 'warn' : '');
+  } else if (!active.feasible) {
+    premiumEl.textContent = 'n/a';
+    premiumSubEl.textContent =
+      'Restricted basket cannot meet all targets food-only — see shortfalls below';
+    premiumSubEl.className = 'kpi-sub warn';
+  } else {
+    premiumEl.textContent = 'n/a';
+    premiumSubEl.textContent = 'Baseline cannot meet all targets food-only';
+    premiumSubEl.className = 'kpi-sub warn';
+  }
 
   document.getElementById('kpi-kcal').textContent = `${fmt(active.dailyAvg.kcal)} kcal`;
   document.getElementById('kpi-kcal-sub').textContent =
     `${fmt(active.dailyAvg.protein_g)}g pro · ${fmt(active.dailyAvg.fiber_g)}g fibre · ${fmt(active.dailyAvg.energy_density, 2)} kcal/g`;
 
-  let metCount = 0;
-  const gaps = [];
-  for (const m of NUTRIENT_META) {
-    const val = active.dailyAvg[m.key];
-    const tgt = household.daily[m.targetKey || m.key];
-    const ok = m.dir === 'max' ? val <= tgt * 1.01 : val >= tgt * 0.95;
-    if (ok) metCount++;
-    else gaps.push({ ...m, val, tgt });
+  renderAllergenImpacts(active, household);
+  const allergenNote = document.getElementById('allergen-note');
+  if (allergenNote) {
+    if (noAllergens) {
+      allergenNote.textContent =
+        'Select an allergen to exclude it. Active chips show the marginal weekly cost of that exclusion.';
+    } else if (comparable) {
+      allergenNote.textContent =
+        premiumUsd < 0.005
+          ? 'The selected restrictions do not change the cheapest target-meeting basket (non-binding).'
+          : 'Premium is the extra weekly cost to meet the same targets without the selected foods. Chip badges show each exclusion’s marginal cost.';
+    } else if (!active.feasible) {
+      allergenNote.textContent =
+        'Premium is unavailable because the restricted basket cannot meet all targets food-only.';
+    } else {
+      allergenNote.textContent =
+        'Premium is unavailable because the unrestricted baseline cannot meet all targets food-only.';
+    }
   }
-  if (gaps.length > 0 && state.prefs.excludedAllergens.length > 0) {
-    document.getElementById('kpi-premium-sub').textContent += ` · food-only infeasible (${gaps.map((g) => g.label).join(', ')} supp. needed)`;
-  }
+
+  const gaps = active.nutrientShortfalls || getTargetShortfalls(active.dailyAvg, household);
+  const metCount = NUTRIENT_META.length - gaps.length;
+  const groupGapCount = active.groupShortfalls?.length || 0;
   document.getElementById('kpi-score').textContent = `${metCount}/${NUTRIENT_META.length}`;
   document.getElementById('kpi-score-sub').textContent =
-    gaps.length === 0 ? 'All household targets met' : `Shortfall: ${gaps.map((g) => g.label).join(', ')}`;
-  document.getElementById('kpi-score-sub').className = 'kpi-sub ' + (gaps.length === 0 ? 'good' : 'warn');
+    gaps.length === 0
+      ? groupGapCount > 0
+        ? `Nutrients met; ${groupGapCount} food-group minimum${groupGapCount === 1 ? '' : 's'} short`
+        : 'All household targets met'
+      : `Shortfall: ${gaps.map((g) => g.label).join(', ')}${groupGapCount > 0 ? ` · food groups: ${active.groupShortfalls.map((g) => g.name).join(', ')}` : ''}`;
+  document.getElementById('kpi-score-sub').className =
+    'kpi-sub ' + (gaps.length === 0 && groupGapCount === 0 ? 'good' : 'warn');
 
   renderWatchAlerts(active, household, std);
   renderPlanTab(active, household);
@@ -475,6 +609,38 @@ function renderAll() {
   renderShoppingTab(active, household);
   renderPricesTab();
   renderCitationsTab();
+}
+
+function renderAllergenImpacts(active, household) {
+  const impacts = {};
+  if (active.feasible && state.prefs.excludedAllergens.length > 0) {
+    for (const id of state.prefs.excludedAllergens) {
+      const relaxedList = state.prefs.excludedAllergens.filter((a) => a !== id);
+      const relaxed = solveLP(relaxedList, household);
+      impacts[id] = relaxed.feasible
+        ? Math.max(0, active.weekTotals.cost - relaxed.weekTotals.cost)
+        : null;
+    }
+  }
+  document.querySelectorAll('#allergen-chips .chip').forEach((btn) => {
+    const id = btn.dataset.allergen;
+    const base = state.allergens.find((a) => a.id === id)?.name || id;
+    if (btn.classList.contains('active') && impacts[id] !== undefined) {
+      const cost = impacts[id];
+      const label =
+        cost === null ? '—' : cost < 0.005 ? 'no effect' : `+$${fmt(cost, 2)}`;
+      btn.innerHTML = `${base} <span class="chip-impact">${label}</span>`;
+      btn.title =
+        cost === null
+          ? 'Allowing this allergen does not produce a target-meeting basket.'
+          : cost < 0.005
+            ? 'This exclusion does not change the cheapest target-met basket.'
+            : `Allowing this allergen would save $${fmt(cost, 2)}/week.`;
+    } else {
+      btn.textContent = base;
+      btn.title = '';
+    }
+  });
 }
 
 function renderWatchAlerts(active, household, std) {
@@ -630,11 +796,14 @@ function renderPlanTab(active, household) {
     </div>
 
     <div class="panel" style="margin-top:1rem">
-      <h3 style="margin-top:0">Exact HiGHS WASM LP Weekly Solution</h3>
+      <h3 style="margin-top:0">HiGHS WASM LP Weekly Basket</h3>
       <p class="muted small" style="margin-top:0">
-        Solver status: <strong>${active.status}</strong> · Every serving quantity below is mathematically
-        chosen to minimize total cost while satisfying all household nutrient floors, ceilings, food-group
-        minimums, and the selected cuisine pantry.
+        Solver status: <strong>${active.status}</strong> ·
+        ${
+          active.feasible
+            ? 'hard-constraint optimum: every household nutrient floor/ceiling and food-group minimum is met. The objective is food cost only, so relaxing an allergen cannot increase this number.'
+            : `minimum-shortfall fallback: food-only targets cannot all be met${active.nutrientShortfalls.length ? ` (${active.nutrientShortfalls.map((g) => g.label).join(', ')})` : ''}${active.groupShortfalls.length ? `; food groups short: ${active.groupShortfalls.map((g) => g.name).join(', ')}` : ''}. Quantities balance normalized shortfall penalties against food cost; cost is a fallback estimate, not an allergen-premium baseline.`
+        }
       </p>
       <div class="table-wrap">
         <table>
@@ -652,7 +821,7 @@ function renderNutrientsTab(active, household, std, watched) {
     const val = active.dailyAvg[m.key];
     const tgt = household.daily[m.targetKey || m.key];
     const pct = (val / tgt) * 100;
-    const isOk = m.dir === 'max' ? val <= tgt * 1.01 : val >= tgt * 0.95;
+    const isOk = isTargetMet(m, val, tgt);
     const isWarn = !isOk && (m.dir === 'max' ? val <= tgt * 1.15 : val >= tgt * 0.75);
     const barClass = isOk ? 'bar-good' : isWarn ? 'bar-warn' : 'bar-bad';
     return `
@@ -902,7 +1071,7 @@ function renderCitationsTab() {
   el.innerHTML = `
     <h4>Solver Engine &amp; Monotonicity Guarantee</h4>
     <ul class="cite-list">
-      <li><strong>HiGHS WASM LP Solver:</strong> Runs exact simplex linear programming in your browser (minimizing total weekly cost subject to fixed household nutrient &amp; food-group constraints). Diet pattern, food dislikes, and cuisine pantry quotas add fixed constraints; restricting allergens removes columns without altering the objective. Within a fixed preference set, restricted cost is mathematically guaranteed to be <strong>≥ unrestricted cost</strong>.</li>
+      <li><strong>HiGHS WASM LP Solver:</strong> Runs exact simplex linear programming in your browser. The main pass minimizes food cost subject to household nutrient floors/ceilings and food-group minimums. Allergen exclusions only remove foods, so a feasible restricted cost is always ≥ the unrestricted cost. If food-only targets cannot be met, a labelled minimum-shortfall fallback runs and the allergen premium is reported as n/a.</li>
       <li><strong>Pediatric Age Bands:</strong> Toddler (1–3y) and Child (6–12y) targets from WHO 2023 Carbohydrate Guideline (15 g / 21 g fibre) and NASEM DRIs (7 mg toddler iron, 700 mg calcium, 600 IU vitamin D, reduced sodium).</li>
     </ul>
     <h4>Nutrition Standards</h4>
@@ -929,7 +1098,7 @@ function renderCitationsTab() {
 function wireControls() {
   const stdSel = document.getElementById('select-standard');
   stdSel.innerHTML = Object.values(state.standards)
-    .map((s) => `<option value="${s.id}">${s.name}</option>`)
+    .map((s) => `<option value="${s.id}">${s.name.replace(' (Default)', '')}</option>`)
     .join('');
   stdSel.value = state.prefs.standardId;
   stdSel.addEventListener('change', (e) => { state.prefs.standardId = e.target.value; savePrefs(); renderAll(); });
@@ -1006,29 +1175,77 @@ function wireControls() {
     });
   });
 
-  const avoidSel = document.getElementById('select-avoid-foods');
+  const avoidList = document.getElementById('avoid-foods-list');
+  const avoidFilter = document.getElementById('filter-avoid-foods');
+  const avoidCount = document.getElementById('avoid-count');
+  const clearAvoid = document.getElementById('btn-clear-avoid');
   state.prefs.excludedFoods = state.prefs.excludedFoods.filter((id) => state.foodsById[id]);
   const byAisle = {};
   for (const f of [...state.foods].sort((a, b) => a.name.localeCompare(b.name))) {
     const aisle = f.aisle || 'Other';
     (byAisle[aisle] ||= []).push(f);
   }
-  avoidSel.innerHTML = Object.entries(byAisle)
+  avoidList.innerHTML = Object.entries(byAisle)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(
-      ([aisle, foods]) =>
-        `<optgroup label="${aisle}">${foods
-          .map((f) => `<option value="${f.id}">${f.name}</option>`)
-          .join('')}</optgroup>`
+      ([aisle, foods]) => `
+        <fieldset class="avoid-group" data-aisle="${aisle}">
+          <legend>${aisle}</legend>
+          <div class="avoid-items">
+            ${foods
+              .map(
+                (f) => `
+                  <label class="avoid-item" data-search="${(f.name + ' ' + aisle).toLowerCase()}">
+                    <input type="checkbox" value="${f.id}" ${state.prefs.excludedFoods.includes(f.id) ? 'checked' : ''} />
+                    <span>${f.name}</span>
+                  </label>
+                `
+              )
+              .join('')}
+          </div>
+        </fieldset>
+      `
     )
     .join('');
-  avoidSel.querySelectorAll('option').forEach((o) => {
-    o.selected = state.prefs.excludedFoods.includes(o.value);
-  });
-  avoidSel.addEventListener('change', (e) => {
-    state.prefs.excludedFoods = Array.from(e.target.selectedOptions).map((o) => o.value);
+
+  const syncAvoidCount = () => {
+    const n = state.prefs.excludedFoods.length;
+    avoidCount.textContent = `${n} selected`;
+    clearAvoid.disabled = n === 0;
+  };
+  syncAvoidCount();
+
+  avoidList.addEventListener('change', (e) => {
+    if (!(e.target instanceof HTMLInputElement) || e.target.type !== 'checkbox') return;
+    const id = e.target.value;
+    const set = new Set(state.prefs.excludedFoods);
+    if (e.target.checked) set.add(id);
+    else set.delete(id);
+    state.prefs.excludedFoods = [...set];
     savePrefs();
+    syncAvoidCount();
     renderAll();
+  });
+
+  clearAvoid.addEventListener('click', () => {
+    state.prefs.excludedFoods = [];
+    avoidList.querySelectorAll('input[type="checkbox"]').forEach((cb) => { cb.checked = false; });
+    savePrefs();
+    syncAvoidCount();
+    renderAll();
+  });
+
+  avoidFilter.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    avoidList.querySelectorAll('.avoid-group').forEach((group) => {
+      let visible = 0;
+      group.querySelectorAll('.avoid-item').forEach((item) => {
+        const match = !q || item.dataset.search.includes(q);
+        item.classList.toggle('hidden', !match);
+        if (match) visible++;
+      });
+      group.classList.toggle('hidden', visible === 0);
+    });
   });
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {

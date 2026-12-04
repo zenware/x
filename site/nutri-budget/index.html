@@ -58,7 +58,7 @@
       }
       .controls-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
         gap: 0.75rem;
         margin-bottom: 0.9rem;
       }
@@ -101,6 +101,78 @@
         border-top: 1px solid var(--border);
       }
       select[multiple] { min-height: 7.5rem; width: 100%; }
+      .avoid-summary {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        cursor: pointer;
+        list-style: none;
+      }
+      .avoid-summary::-webkit-details-marker { display: none; }
+      .avoid-summary::before {
+        content: "▸";
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      details[open] > .avoid-summary::before { content: "▾"; }
+      .avoid-hint {
+        margin-left: auto;
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      .avoid-body { margin-top: 0.55rem; }
+      .avoid-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 0.45rem;
+      }
+      .avoid-title { font-size: 0.82rem; color: var(--muted); }
+      .avoid-filter {
+        width: 100%;
+        margin-bottom: 0.5rem;
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.45rem 0.6rem;
+        font-size: 0.9rem;
+      }
+      .avoid-list {
+        max-height: 16rem;
+        overflow: auto;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 0.55rem 0.7rem;
+        background: var(--bg);
+        display: grid;
+        gap: 0.75rem;
+      }
+      .avoid-group { border: 0; padding: 0; margin: 0; }
+      .avoid-group legend {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--accent);
+        margin-bottom: 0.25rem;
+        padding: 0;
+      }
+      .avoid-items {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 0.1rem 0.75rem;
+      }
+      .avoid-item {
+        display: flex;
+        gap: 0.4rem;
+        align-items: center;
+        font-size: 0.85rem;
+        padding: 0.18rem 0;
+        cursor: pointer;
+      }
+      .avoid-item input { accent-color: var(--accent); }
+      .avoid-item.hidden, .avoid-group.hidden { display: none; }
       .cuisine-banner {
         background: var(--card);
         border: 1px solid var(--border);
@@ -132,6 +204,12 @@
         border-color: var(--accent);
         color: var(--fg);
         font-weight: 600;
+      }
+      .chip-impact {
+        margin-left: 0.3rem;
+        font-size: 0.72rem;
+        opacity: 0.78;
+        white-space: nowrap;
       }
       .kpis {
         display: grid;
@@ -263,6 +341,7 @@
         cursor: pointer;
       }
       .btn-secondary:hover { border-color: var(--accent); }
+      .btn-secondary:disabled { opacity: 0.5; cursor: default; }
       .price-input { width: 88px; }
       .price-input.overridden { border-color: var(--accent); }
       .cite-list { padding-left: 1.2rem; margin: 0.35rem 0 1rem; font-size: 0.88rem; }
@@ -329,18 +408,28 @@
           </label>
         </div>
         <div class="chips" id="allergen-chips"></div>
+        <div class="muted small" id="allergen-note" style="margin-top:0.4rem"></div>
 
-        <div class="pref-row">
-          <label class="field">
-            Foods to avoid (Ctrl/⌘-click to select several)
-            <select id="select-avoid-foods" multiple size="6"></select>
-          </label>
-        </div>
+        <details class="pref-row" id="avoid-details">
+          <summary class="avoid-summary">
+            <span class="avoid-title">Foods to avoid</span>
+            <span class="muted small" id="avoid-count">0 selected</span>
+            <span class="avoid-hint">optional</span>
+          </summary>
+          <div class="avoid-body">
+            <div class="avoid-head">
+              <span class="muted small">Check any food you never want in the basket.</span>
+              <button type="button" class="btn-secondary" id="btn-clear-avoid">Clear all</button>
+            </div>
+            <input type="search" id="filter-avoid-foods" class="avoid-filter" placeholder="Filter by food or aisle…" />
+            <div id="avoid-foods-list" class="avoid-list" role="group" aria-label="Foods to avoid"></div>
+          </div>
+        </details>
       </section>
 
       <section class="kpis" aria-label="Weekly summary">
         <div class="kpi">
-          <div class="kpi-label">LP Minimum Weekly Cost</div>
+          <div class="kpi-label" id="kpi-cost-label">LP Minimum Weekly Cost</div>
           <div class="kpi-val" id="kpi-cost">—</div>
           <div class="kpi-sub" id="kpi-cost-sub"></div>
         </div>
