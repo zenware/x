@@ -1,6 +1,7 @@
-/* NutriBudget v1 — Client-Side HiGHS WASM LP Nutrition & Theme-Week Planner
- * Fixed-objective linear programming guarantees strict monotonicity:
- * adding any allergen exclusion can NEVER lower the true minimum cost.
+/* NutriBudget v1 — Client-Side HiGHS WASM LP Nutrition & Cuisine-Week Planner
+ * The objective and constraints are fixed for a given diet pattern, food-dislike set,
+ * and cuisine strategy. Adding an allergen exclusion only removes columns, so the
+ * restricted optimum can NEVER be cheaper than the unrestricted optimum.
  */
 
 const STORAGE_KEYS = {
@@ -69,16 +70,6 @@ const AGE_BAND_TARGETS = {
   },
 };
 
-const THEME_DAYS = [
-  { day: 'Monday', theme: 'Meatless Monday', focus: ['legume', 'veg_leafy', 'grain_starch'], desc: 'Cheapest fibre + iron + folate anchor' },
-  { day: 'Tuesday', theme: 'Taco Tuesday', focus: ['legume', 'grain_starch', 'veg_cruciferous', 'poultry_meat'], desc: 'Corn masa / whole grains + beans + slaw' },
-  { day: 'Wednesday', theme: 'Fish Wednesday', focus: ['fish_fatty', 'shellfish', 'veg_cruciferous', 'grain_starch'], desc: 'Winter Vitamin D + EPA/DHA omega-3 anchor' },
-  { day: 'Thursday', theme: 'Soup / Stew Thursday', focus: ['legume', 'poultry_meat', 'veg_other', 'veg_leafy'], desc: 'High-volume, low energy-density satiety pot' },
-  { day: 'Friday', theme: 'Stir-Fry / Bowl Friday', focus: ['grain_starch', 'poultry_meat', 'veg_cruciferous', 'veg_other'], desc: 'Fast vegetable clear-out over whole grains' },
-  { day: 'Saturday', theme: 'Sheet-Pan Saturday', focus: ['poultry_meat', 'grain_starch', 'veg_cruciferous', 'veg_other'], desc: 'One oven pass: roasted roots + brassicas + protein' },
-  { day: 'Sunday', theme: 'Frittata / Clean-Out Sunday', focus: ['egg', 'veg_leafy', 'veg_other', 'legume'], desc: 'Zero food waste: clears aging produce' },
-];
-
 const state = {
   highs: null,
   foods: [],
@@ -86,6 +77,8 @@ const state = {
   standards: {},
   allergens: [],
   budgets: [],
+  cuisines: [],
+  dietPatterns: [],
   prefs: {
     standardId: 'convergence',
     budgetId: 'usda_thrifty',
@@ -94,6 +87,9 @@ const state = {
     toddlers: 1,
     winterVitD: true,
     excludedAllergens: ['gluten'],
+    dietPattern: 'omnivore',
+    cuisineId: 'western',
+    excludedFoods: [],
   },
   priceOverrides: {},
   checkedItems: {},
@@ -104,6 +100,8 @@ function loadSavedState() {
   try {
     const p = JSON.parse(localStorage.getItem(STORAGE_KEYS.prefs) || 'null');
     if (p && typeof p === 'object') Object.assign(state.prefs, p);
+    if (!Array.isArray(state.prefs.excludedAllergens)) state.prefs.excludedAllergens = [];
+    if (!Array.isArray(state.prefs.excludedFoods)) state.prefs.excludedFoods = [];
     const pr = JSON.parse(localStorage.getItem(STORAGE_KEYS.prices) || 'null');
     if (pr && typeof pr === 'object') state.priceOverrides = pr;
     const ch = JSON.parse(localStorage.getItem(STORAGE_KEYS.checked) || 'null');
@@ -118,6 +116,32 @@ function saveChecked() { localStorage.setItem(STORAGE_KEYS.checked, JSON.stringi
 function getPrice(food) {
   const override = state.priceOverrides[food.id];
   return typeof override === 'number' && override >= 0 ? override : food.price_per_serving;
+}
+
+function getCuisine() {
+  return state.cuisines.find((c) => c.id === state.prefs.cuisineId) || state.cuisines[0] || null;
+}
+
+function getDietPattern() {
+  return state.dietPatterns.find((d) => d.id === state.prefs.dietPattern) || state.dietPatterns[0] || null;
+}
+
+// Fortified oat milk shares the "dairy" shelf group for planning convenience but is plant-based.
+const PLANT_DAIRY_IDS = new Set(['fortified_oat_milk']);
+
+function getEligibleFoods(excludedAllergens = state.prefs.excludedAllergens) {
+  const diet = getDietPattern();
+  const cuisine = getCuisine();
+  const pantry = new Set(cuisine?.pantry || []);
+  const excludedGroups = new Set(diet?.excludedGroups || []);
+  const disliked = new Set(state.prefs.excludedFoods || []);
+  return state.foods.filter((f) => {
+    if (pantry.size > 0 && !pantry.has(f.id)) return false;
+    if (f.allergens.some((a) => excludedAllergens.includes(a))) return false;
+    if (disliked.has(f.id)) return false;
+    if (excludedGroups.has(f.group) && !PLANT_DAIRY_IDS.has(f.id)) return false;
+    return true;
+  });
 }
 
 function getHouseholdTargets(std) {
@@ -165,6 +189,7 @@ function getWatchedNutrients() {
       a.watch_nutrients.forEach((n) => watched.add(n));
     }
   }
+  for (const n of getDietPattern()?.watchNutrients || []) watched.add(n);
   if (state.prefs.winterVitD) watched.add('vitD_iu');
   if ((Number(state.prefs.toddlers) || 0) > 0) {
     watched.add('iron_mg');
@@ -177,14 +202,12 @@ function getWatchedNutrients() {
 /**
  * Solve exact minimum-cost weekly diet via HiGHS WASM LP.
  * Objective is strictly: Minimize sum(price_i * x_i) + sum(M_k * slack_k)
- * Because objective coefficients and constraints NEVER change when toggling allergens
- * (only food upper bounds become 0 for excluded allergens), monotonicity is mathematically guaranteed:
+ * Diet pattern, food dislikes, and cuisine pantry quotas change only the eligible set
+ * and add fixed constraints. Toggling allergens still only removes columns, so
  *   cost(restricted) >= cost(unrestricted)  ALWAYS.
  */
 function solveLP(excludedAllergens, household) {
-  const eligible = state.foods.filter(
-    (f) => !f.allergens.some((a) => excludedAllergens.includes(a))
-  );
+  const eligible = getEligibleFoods(excludedAllergens);
   const E_week = household.daily.kcal * 7;
   const er = household.energyRatio;
 
@@ -236,9 +259,11 @@ function solveLP(excludedAllergens, household) {
 
   const addGroupMin = (name, groups, minPerAdultEq) => {
     const terms = eligible.filter((f) => groups.includes(f.group)).map((f) => `1 x_${f.id}`);
-    if (terms.length > 0) {
-      constraints.push(` c_grp_${name}: ${terms.join(' + ')} >= ${(minPerAdultEq * er).toFixed(2)}`);
-    }
+    const target = minPerAdultEq * er;
+    const slack = `s_grp_${name}`;
+    objTerms.push(`${(200 / Math.max(1, target)).toFixed(6)} ${slack}`);
+    const lhs = terms.length > 0 ? `${terms.join(' + ')} + 1 ${slack}` : `1 ${slack}`;
+    constraints.push(` c_grp_${name}: ${lhs} >= ${target.toFixed(2)}`);
   };
   addGroupMin('legume', ['legume'], 5);
   addGroupMin('grain', ['grain_starch'], 12);
@@ -305,53 +330,78 @@ function solveLP(excludedAllergens, household) {
   };
 }
 
-function mapBasketToThemeWeek(lpResult) {
+function mapBasketToThemeWeek(lpResult, household) {
+  const cuisine = getCuisine();
+  const pantry = new Set(cuisine?.pantry || []);
+  const dayTemplates = cuisine?.days || [];
+  const cap = Math.max(1, household?.budgetWeight || 2);
+  const mealPattern = cuisine?.meals || {
+    breakfast: [['grain_starch'], ['dairy', 'egg'], ['fruit'], ['nut_seed']],
+    lunch: [['legume', 'fish_fatty', 'shellfish', 'egg'], ['grain_starch'], ['veg_leafy', 'veg_cruciferous', 'veg_other']],
+    snack: [['fruit'], ['dairy', 'nut_seed']],
+  };
+
   const basket = Object.entries(lpResult.quantities)
     .map(([id, qty]) => ({ food: state.foodsById[id], qty }))
     .filter((x) => x.food && x.food.id !== 'iodized_salt')
     .sort((a, b) => b.qty - a.qty);
 
   const rem = Object.fromEntries(basket.map((b) => [b.food.id, b.qty]));
+  const rank = (food) => (pantry.has(food.id) ? 0 : 1);
   const take = (groups, maxItems = 2) => {
     const out = [];
     const candidates = basket.filter((b) => groups.includes(b.food.group) && rem[b.food.id] >= 0.25);
-    candidates.sort((a, b) => rem[b.food.id] - rem[a.food.id]);
+    candidates.sort((a, b) => rank(a.food) - rank(b.food) || rem[b.food.id] - rem[a.food.id]);
     for (const c of candidates.slice(0, maxItems)) {
-      const share = Math.min(rem[c.food.id], Math.max(0.5, c.qty / 5));
+      const share = Math.min(rem[c.food.id], cap, Math.max(0.25, c.qty / 7));
       rem[c.food.id] -= share;
       out.push({ food: c.food, qty: share });
     }
     return out;
   };
 
-  return THEME_DAYS.map((tpl) => {
-    const breakfast = [
-      ...take(['grain_starch'], 1),
-      ...take(['dairy', 'egg'], 1),
-      ...take(['fruit'], 1),
-      ...take(['nut_seed'], 1),
-    ];
-    const lunch = [
-      ...take(['legume', 'fish_fatty', 'shellfish', 'egg'], 1),
-      ...take(['grain_starch'], 1),
-      ...take(['veg_leafy', 'veg_cruciferous', 'veg_other'], 1),
-    ];
-    const dinner = [
+  const buildMeal = (pattern, fallbackGroups) => {
+    const items = pattern.flatMap((groups) => take(groups, 1));
+    return items.length > 0 ? items : take(fallbackGroups, 1);
+  };
+
+  const mergeMeal = (items) => {
+    const merged = new Map();
+    for (const item of items) {
+      const prev = merged.get(item.food.id);
+      if (prev) prev.qty += item.qty;
+      else merged.set(item.food.id, { ...item });
+    }
+    return [...merged.values()];
+  };
+
+  return dayTemplates.map((tpl) => {
+    const breakfast = mergeMeal(buildMeal(mealPattern.breakfast, ['grain_starch', 'fruit']));
+    const lunch = mergeMeal(buildMeal(mealPattern.lunch, ['legume', 'grain_starch', 'veg_other']));
+    const dinner = mergeMeal([
       ...take(tpl.focus.slice(0, 2), 2),
       ...take(tpl.focus.slice(2), 2),
       ...take(['fat_oil'], 1),
-    ];
-    const snack = [...take(['fruit'], 1), ...take(['dairy', 'nut_seed'], 1)];
+    ]);
+    const snack = mergeMeal(buildMeal(mealPattern.snack, ['fruit']));
     const all = [...breakfast, ...lunch, ...dinner, ...snack];
     const dayCost = all.reduce((s, x) => s + x.qty * getPrice(x.food), 0);
     const dayKcal = all.reduce((s, x) => s + x.qty * x.food.kcal, 0);
     return {
       ...tpl,
+      dish: dishFor(tpl),
       meals: { breakfast, lunch, dinner, snack },
       dayCost,
       dayKcal,
     };
   });
+}
+
+function dishFor(day) {
+  const diet = state.prefs.dietPattern;
+  if (diet === 'vegan' && day.dishVegan) return day.dishVegan;
+  if ((diet === 'vegetarian' || diet === 'vegan') && day.dishVeg) return day.dishVeg;
+  return day.dish;
 }
 
 function fmt(n, decimals = 0) {
@@ -366,6 +416,9 @@ function renderAll() {
   const std = state.standards[state.prefs.standardId] || state.standards.convergence;
   const household = getHouseholdTargets(std);
   const watched = getWatchedNutrients();
+  const cuisine = getCuisine();
+  const planBtn = document.getElementById('tab-btn-plan');
+  if (planBtn && cuisine) planBtn.textContent = `7-Day ${cuisine.shortName} Plan`;
 
   const unrestricted = solveLP([], household);
   const active =
@@ -417,7 +470,7 @@ function renderAll() {
   document.getElementById('kpi-score-sub').className = 'kpi-sub ' + (gaps.length === 0 ? 'good' : 'warn');
 
   renderWatchAlerts(active, household, std);
-  renderPlanTab(active);
+  renderPlanTab(active, household);
   renderNutrientsTab(active, household, std, watched);
   renderShoppingTab(active, household);
   renderPricesTab();
@@ -454,6 +507,31 @@ function renderWatchAlerts(active, household, std) {
     `);
   }
 
+  const diet = getDietPattern();
+  if (diet && diet.id !== 'omnivore') {
+    const names = diet.watchNutrients
+      .map((k) => NUTRIENT_META.find((m) => m.key === k)?.label || k)
+      .join(', ');
+    boxes.push(`
+      <div class="alert">
+        <strong>${diet.name} pattern active:</strong> ${diet.summary}
+        ${names ? `Watch: <em>${names}</em>.` : ''}
+        <a href="${diet.citation.url}" target="_blank" rel="noopener">[source]</a>
+      </div>
+    `);
+  }
+
+  if (state.prefs.excludedFoods.length > 0) {
+    const names = state.prefs.excludedFoods
+      .map((id) => state.foodsById[id]?.name || id)
+      .join(', ');
+    boxes.push(`
+      <div class="alert">
+        <strong>Food dislikes excluded from the LP:</strong> ${names}.
+      </div>
+    `);
+  }
+
   for (const a of state.allergens) {
     if (!state.prefs.excludedAllergens.includes(a.id)) continue;
     boxes.push(`
@@ -470,9 +548,10 @@ function renderWatchAlerts(active, household, std) {
   el.innerHTML = boxes.join('');
 }
 
-function renderPlanTab(active) {
+function renderPlanTab(active, household) {
   const el = document.getElementById('tab-plan');
-  const days = mapBasketToThemeWeek(active);
+  const cuisine = getCuisine();
+  const days = mapBasketToThemeWeek(active, household);
   const lpRows = Object.entries(active.quantities)
     .map(([id, qty]) => ({ food: state.foodsById[id], qty, cost: qty * getPrice(state.foodsById[id]) }))
     .sort((a, b) => b.cost - a.cost)
@@ -488,7 +567,25 @@ function renderPlanTab(active) {
     )
     .join('');
 
+  const citeLinks = (cuisine?.citations || [])
+    .map((c) => `<a href="${c.url}" target="_blank" rel="noopener">[${c.label}]</a>`)
+    .join(' ');
+  const cuisineBanner = cuisine
+    ? `
+      <div class="cuisine-banner">
+        <h3>${cuisine.name} <span class="badge">${cuisine.region}</span></h3>
+        <p>${cuisine.summary}</p>
+        <p class="muted small">
+          ${(cuisine.pantry || []).length} pantry foods define the optimisation pool;
+          foods outside this cuisine are not considered. Day dishes are planning prompts — the LP basket
+          adapts to your allergens and diet pattern. ${citeLinks}
+        </p>
+      </div>
+    `
+    : '';
+
   el.innerHTML = `
+    ${cuisineBanner}
     <div class="week-grid">
       ${days
         .map(
@@ -498,6 +595,7 @@ function renderPlanTab(active) {
             <div>
               <h3>${d.day} · <span>${d.theme}</span></h3>
               <p class="muted small">${d.desc}</p>
+              <p class="dish-line">${d.dish}</p>
             </div>
             <div class="day-meta">
               <strong>$${fmt(d.dayCost, 2)}</strong>
@@ -535,7 +633,8 @@ function renderPlanTab(active) {
       <h3 style="margin-top:0">Exact HiGHS WASM LP Weekly Solution</h3>
       <p class="muted small" style="margin-top:0">
         Solver status: <strong>${active.status}</strong> · Every serving quantity below is mathematically
-        chosen to minimize total cost while satisfying all household nutrient floors, ceilings, and food-group minimums.
+        chosen to minimize total cost while satisfying all household nutrient floors, ceilings, food-group
+        minimums, and the selected cuisine pantry.
       </p>
       <div class="table-wrap">
         <table>
@@ -653,11 +752,14 @@ function renderPricesTab() {
       const price = getPrice(f);
       const isOverridden = typeof state.priceOverrides[f.id] === 'number';
       const algTag = f.allergens.length ? ` · <span class="muted">${f.allergens.join(', ')}</span>` : '';
+      const fdc = f.fdc_id
+        ? `<a href="https://fdc.nal.usda.gov/food-details/${f.fdc_id}/nutrients" target="_blank" rel="noopener">FDC #${f.fdc_id}</a>`
+        : `<a href="https://fdc.nal.usda.gov/food-search?query=${encodeURIComponent(f.name)}" target="_blank" rel="noopener">FDC search</a>`;
       return `
         <tr>
           <td>
             <strong>${f.name}</strong>
-            <div class="muted small">${f.serving_label} · <a href="https://fdc.nal.usda.gov/food-details/${f.fdc_id}/nutrients" target="_blank" rel="noopener">FDC #${f.fdc_id}</a>${algTag}</div>
+            <div class="muted small">${f.serving_label} · ${fdc}${algTag}</div>
           </td>
           <td>
             <input type="number" step="0.05" min="0" class="price-input ${isOverridden ? 'overridden' : ''}"
@@ -775,21 +877,51 @@ function renderCitationsTab() {
     )
     .join('');
 
+  const cuisineRows = state.cuisines
+    .map(
+      (c) => `
+      <li>
+        <strong>${c.name}</strong> (${c.region}) — ${c.summary}
+        ${(c.citations || []).map((x) => `<a href="${x.url}" target="_blank" rel="noopener">[${x.label}]</a>`).join(' ')}
+      </li>
+    `
+    )
+    .join('');
+
+  const dietRows = state.dietPatterns
+    .map(
+      (d) => `
+      <li>
+        <strong>${d.name}</strong> — ${d.summary}
+        <a href="${d.citation.url}" target="_blank" rel="noopener">[${d.citation.label}]</a>
+      </li>
+    `
+    )
+    .join('');
+
   el.innerHTML = `
     <h4>Solver Engine &amp; Monotonicity Guarantee</h4>
     <ul class="cite-list">
-      <li><strong>HiGHS WASM LP Solver:</strong> Runs exact simplex linear programming in your browser (minimizing total weekly cost subject to fixed household nutrient &amp; food-group constraints). Restricting allergens shrinks the feasible set without altering the objective, so restricted cost is mathematically guaranteed to be <strong>≥ unrestricted cost</strong>.</li>
+      <li><strong>HiGHS WASM LP Solver:</strong> Runs exact simplex linear programming in your browser (minimizing total weekly cost subject to fixed household nutrient &amp; food-group constraints). Diet pattern, food dislikes, and cuisine pantry quotas add fixed constraints; restricting allergens removes columns without altering the objective. Within a fixed preference set, restricted cost is mathematically guaranteed to be <strong>≥ unrestricted cost</strong>.</li>
       <li><strong>Pediatric Age Bands:</strong> Toddler (1–3y) and Child (6–12y) targets from WHO 2023 Carbohydrate Guideline (15 g / 21 g fibre) and NASEM DRIs (7 mg toddler iron, 700 mg calcium, 600 IU vitamin D, reduced sodium).</li>
     </ul>
     <h4>Nutrition Standards</h4>
     <ul class="cite-list">${stdRows}</ul>
+    <h4>Cultural Meal-Planning Strategies</h4>
+    <p class="muted small" style="margin-top:0">
+      Each strategy is a 7-day template, not a prescription: it follows the region's public-health dietary pattern
+      and anchors the LP basket in that cuisine's pantry. Local foods and prices remain editable.
+    </p>
+    <ul class="cite-list">${cuisineRows}</ul>
+    <h4>Diet Pattern Preferences</h4>
+    <ul class="cite-list">${dietRows}</ul>
     <h4>National Food-Budgetary Benchmarks</h4>
     <ul class="cite-list">${budgetRows}</ul>
     <h4>Least-Cost Diet &amp; Satiety Research</h4>
     <ul class="cite-list">
       <li><strong>Healthy Diet Basket (CoAHD, 2025):</strong> Tufts University / FAO / World Bank <a href="https://www.nature.com/articles/s43016-025-01177-0" target="_blank" rel="noopener">[Nature Food 2025]</a></li>
       <li><strong>Linear Programming &amp; Animal vs. Plant Cost (2024):</strong> <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11345210/" target="_blank" rel="noopener">[PMC11345210]</a></li>
-      <li><strong>Nutrient Data:</strong> <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0 public domain).</li>
+      <li><strong>Nutrient Data:</strong> <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Central</a> (CC0 public domain). Rows with an FDC number link to the exact record; cultural staples added for the cuisine templates use USDA-style per-serving estimates and link to FDC search.</li>
     </ul>
   `;
 }
@@ -808,6 +940,34 @@ function wireControls() {
     .join('');
   budSel.value = state.prefs.budgetId;
   budSel.addEventListener('change', (e) => { state.prefs.budgetId = e.target.value; savePrefs(); renderAll(); });
+
+  const dietSel = document.getElementById('select-diet');
+  dietSel.innerHTML = state.dietPatterns
+    .map((d) => `<option value="${d.id}">${d.name}</option>`)
+    .join('');
+  if (!state.dietPatterns.some((d) => d.id === state.prefs.dietPattern)) {
+    state.prefs.dietPattern = state.dietPatterns[0]?.id || 'omnivore';
+  }
+  dietSel.value = state.prefs.dietPattern;
+  dietSel.addEventListener('change', (e) => {
+    state.prefs.dietPattern = e.target.value;
+    savePrefs();
+    renderAll();
+  });
+
+  const cuisineSel = document.getElementById('select-cuisine');
+  cuisineSel.innerHTML = state.cuisines
+    .map((c) => `<option value="${c.id}">${c.name}</option>`)
+    .join('');
+  if (!state.cuisines.some((c) => c.id === state.prefs.cuisineId)) {
+    state.prefs.cuisineId = state.cuisines[0]?.id || 'western';
+  }
+  cuisineSel.value = state.prefs.cuisineId;
+  cuisineSel.addEventListener('change', (e) => {
+    state.prefs.cuisineId = e.target.value;
+    savePrefs();
+    renderAll();
+  });
 
   const bindNum = (id, key, max) => {
     const inp = document.getElementById(id);
@@ -846,6 +1006,31 @@ function wireControls() {
     });
   });
 
+  const avoidSel = document.getElementById('select-avoid-foods');
+  state.prefs.excludedFoods = state.prefs.excludedFoods.filter((id) => state.foodsById[id]);
+  const byAisle = {};
+  for (const f of [...state.foods].sort((a, b) => a.name.localeCompare(b.name))) {
+    const aisle = f.aisle || 'Other';
+    (byAisle[aisle] ||= []).push(f);
+  }
+  avoidSel.innerHTML = Object.entries(byAisle)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([aisle, foods]) =>
+        `<optgroup label="${aisle}">${foods
+          .map((f) => `<option value="${f.id}">${f.name}</option>`)
+          .join('')}</optgroup>`
+    )
+    .join('');
+  avoidSel.querySelectorAll('option').forEach((o) => {
+    o.selected = state.prefs.excludedFoods.includes(o.value);
+  });
+  avoidSel.addEventListener('change', (e) => {
+    state.prefs.excludedFoods = Array.from(e.target.selectedOptions).map((o) => o.value);
+    savePrefs();
+    renderAll();
+  });
+
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeTab = btn.dataset.tab;
@@ -859,11 +1044,13 @@ function wireControls() {
 
 async function init() {
   loadSavedState();
-  const [foods, standards, allergens, budgets, highs] = await Promise.all([
+  const [foods, standards, allergens, budgets, cuisines, dietPatterns, highs] = await Promise.all([
     fetch('./data/foods.json').then((r) => r.json()),
     fetch('./data/standards.json').then((r) => r.json()),
     fetch('./data/allergens.json').then((r) => r.json()),
     fetch('./data/budgets.json').then((r) => r.json()),
+    fetch('./data/cuisines.json').then((r) => r.json()),
+    fetch('./data/diet-patterns.json').then((r) => r.json()),
     window.Module({
       locateFile: (file) => `https://cdn.jsdelivr.net/npm/highs@1.8.0/build/${file}`,
     }),
@@ -873,6 +1060,8 @@ async function init() {
   state.standards = standards;
   state.allergens = allergens;
   state.budgets = budgets;
+  state.cuisines = cuisines;
+  state.dietPatterns = dietPatterns;
   state.highs = highs;
 
   document.getElementById('solver-badge').textContent = 'HiGHS WASM LP';
@@ -881,6 +1070,6 @@ async function init() {
 }
 
 init().catch((err) => {
-  document.getElementById('solver-badge').textContent = 'Solver error';
-  document.getElementById('watch-alerts').innerHTML = `<div class="alert alert-warn"><strong>Failed to initialize HiGHS WASM:</strong> ${err.message}</div>`;
+  document.getElementById('solver-badge').textContent = 'Load error';
+  document.getElementById('watch-alerts').innerHTML = `<div class="alert alert-warn"><strong>Failed to initialize planner:</strong> ${err.message}</div>`;
 });

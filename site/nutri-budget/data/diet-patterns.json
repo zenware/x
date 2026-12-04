@@ -1,0 +1,34 @@
+[
+  {
+    "id": "omnivore",
+    "name": "Omnivore",
+    "excludedGroups": [],
+    "watchNutrients": [],
+    "summary": "No food groups excluded. Plant and animal foods both available to the LP.",
+    "citation": { "label": "USDA Dietary Guidelines 2020–2025", "url": "https://www.dietaryguidelines.gov/" }
+  },
+  {
+    "id": "pescatarian",
+    "name": "Pescatarian (fish + plants)",
+    "excludedGroups": ["poultry_meat"],
+    "watchNutrients": ["iron_mg", "zinc_mg"],
+    "summary": "Removes poultry and red meat; fish, shellfish, eggs, dairy, and plants remain. Fish and legumes cover iron and zinc.",
+    "citation": { "label": "WHO Healthy Diet fact sheet", "url": "https://www.who.int/news-room/fact-sheets/detail/healthy-diet" }
+  },
+  {
+    "id": "vegetarian",
+    "name": "Vegetarian (no meat or fish)",
+    "excludedGroups": ["poultry_meat", "fish_fatty", "shellfish"],
+    "watchNutrients": ["iron_mg", "zinc_mg", "omega3_g", "iodine_mcg"],
+    "summary": "Removes all flesh foods; eggs and dairy remain. Non-heme iron and zinc need legume/seed variety, and ALA from flax covers omega-3.",
+    "citation": { "label": "Academy of Nutrition and Dietetics — Vegetarian Diets", "url": "https://www.jandonline.org/article/S2212-2672(16)31192-3/fulltext" }
+  },
+  {
+    "id": "vegan",
+    "name": "Vegan (plant-only)",
+    "excludedGroups": ["poultry_meat", "fish_fatty", "shellfish", "dairy", "egg"],
+    "watchNutrients": ["b12_mcg", "calcium_mg", "iron_mg", "zinc_mg", "omega3_g", "iodine_mcg", "vitD_iu"],
+    "summary": "Removes all animal foods. Fortified plant milk, iodised salt, flax, legumes, tofu, and UV mushrooms are the load-bearing nutrients.",
+    "citation": { "label": "Academy of Nutrition and Dietetics — Vegetarian Diets", "url": "https://www.jandonline.org/article/S2212-2672(16)31192-3/fulltext" }
+  }
+]

@@ -95,6 +95,29 @@
         gap: 0.5rem;
       }
       .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+      .pref-row {
+        margin-top: 0.9rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--border);
+      }
+      select[multiple] { min-height: 7.5rem; width: 100%; }
+      .cuisine-banner {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        border-radius: 10px;
+        padding: 0.75rem 0.9rem;
+        margin-bottom: 0.85rem;
+        font-size: 0.88rem;
+      }
+      .cuisine-banner h3 { margin: 0 0 0.2rem; font-size: 1.05rem; }
+      .cuisine-banner p { margin: 0.2rem 0; }
+      .dish-line {
+        margin: 0.15rem 0 0;
+        font-size: 0.88rem;
+        color: var(--fg);
+      }
+      .dish-line::before { content: "Dish · "; color: var(--muted); font-weight: 600; }
       .chip {
         background: var(--bg);
         color: var(--muted);
@@ -259,7 +282,8 @@
       <h1>NutriBudget <span class="badge">v1</span> <span class="badge badge-wasm" id="solver-badge">Loading HiGHS WASM…</span></h1>
       <p class="subtitle">
         100% client-side least-cost nutrition optimizer (HiGHS WASM LP solver). Solves exact minimum-cost
-        household baskets across adults, kids, and toddlers — guaranteeing monotonic allergen cost premiums.
+        household baskets across adults, kids, and toddlers — under allergen exclusions, diet patterns, food
+        dislikes, and a culturally anchored cuisine strategy — then maps the basket into a 7-day plan.
       </p>
 
       <section class="panel" aria-label="Controls">
@@ -271,6 +295,14 @@
           <label class="field">
             Budget Benchmark
             <select id="select-budget"></select>
+          </label>
+          <label class="field">
+            Diet Pattern
+            <select id="select-diet"></select>
+          </label>
+          <label class="field">
+            Cuisine Strategy
+            <select id="select-cuisine"></select>
           </label>
         </div>
 
@@ -297,6 +329,13 @@
           </label>
         </div>
         <div class="chips" id="allergen-chips"></div>
+
+        <div class="pref-row">
+          <label class="field">
+            Foods to avoid (Ctrl/⌘-click to select several)
+            <select id="select-avoid-foods" multiple size="6"></select>
+          </label>
+        </div>
       </section>
 
       <section class="kpis" aria-label="Weekly summary">
@@ -325,7 +364,7 @@
       <section id="watch-alerts" aria-label="Nutrient watch alerts"></section>
 
       <nav class="tabs" role="tablist">
-        <button class="tab-btn active" data-tab="plan">7-Day Theme Plan</button>
+        <button class="tab-btn active" id="tab-btn-plan" data-tab="plan">7-Day Plan</button>
         <button class="tab-btn" data-tab="nutrients">Nutrient Audit</button>
         <button class="tab-btn" data-tab="shopping">Shopping List (LP Exact)</button>
         <button class="tab-btn" data-tab="prices">Local Prices</button>
