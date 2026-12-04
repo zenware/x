@@ -132,8 +132,9 @@
         width: 2rem;
         height: 2rem;
         border-radius: 999px;
-        display: grid;
-        place-items: center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         background: color-mix(in srgb, var(--accent) 18%, transparent);
         color: var(--accent);
         font-weight: 700;
@@ -388,6 +389,8 @@
         margin-left: 0.25rem;
       }
       .badge-watch { border-color: var(--warn); color: var(--warn); }
+      .badge-good { border-color: var(--good); color: var(--good); }
+      .badge-warn { border-color: var(--warn); color: var(--warn); }
       .badge-wasm { border-color: var(--good); color: var(--good); }
       .tabs {
         display: flex;
@@ -528,7 +531,7 @@
               <div class="section-label">Household</div>
               <div class="chips" id="household-chips"></div>
             </div>
-            <button type="button" class="btn-secondary" id="btn-toggle-profiles">Customize people</button>
+            <button type="button" class="btn-secondary" id="btn-toggle-profiles" aria-controls="profiles-panel" aria-expanded="false">Customize people</button>
           </div>
           <div class="stepper-grid" id="household-steppers"></div>
           <p class="household-hint">
@@ -538,8 +541,9 @@
           <div id="profiles-panel" hidden>
             <div class="row-between profiles-head">
               <p class="household-hint">
-                Add any field on its own. Age and sex refine nutrient reference rows; height, weight,
-                and activity refine energy. Blank fields fall back to the band average.
+                Add any field on its own. Entering an age moves the person to the matching band and
+                selects child sub-bands; sex can raise iron floors. Height, weight, and activity refine
+                energy. Blank fields fall back to the band average.
               </p>
               <button type="button" class="btn-secondary" id="btn-add-person">+ Add person</button>
             </div>

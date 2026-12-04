@@ -291,6 +291,9 @@ function normalizeProfiles(profiles) {
   for (const raw of profiles) {
     if (!raw || typeof raw !== 'object' || !BAND_DEFS[raw.band]) continue;
     const details = raw.details || {};
+    const rawAge = details.age ?? '';
+    const ageNum = Number.parseFloat(rawAge);
+    const safeAge = Number.isFinite(ageNum) && ageNum >= 1 ? String(rawAge) : '';
     const id = typeof raw.id === 'string' && raw.id ? raw.id : nextProfileId();
     const match = /^p(\d+)$/.exec(id);
     if (match) profileSeq = Math.max(profileSeq, Number(match[1]) + 1);
@@ -299,7 +302,7 @@ function normalizeProfiles(profiles) {
       name: typeof raw.name === 'string' ? raw.name : '',
       band: raw.band,
       details: {
-        age: details.age ?? '',
+        age: safeAge,
         sex: ['prefer', 'female', 'male', 'other'].includes(details.sex) ? details.sex : 'prefer',
         height: details.height ?? '',
         weight: details.weight ?? '',
@@ -393,7 +396,7 @@ function estimateEnergy(person, band, baseTargets, baseBasis) {
   const activity = ACTIVITY[d.activity] || ACTIVITY.moderate;
   const refWeight = BAND_DEFS[band]?.refWeight || 70;
   let kcal = baseTargets.kcal;
-  let basis = baseBasis === 'Band average' ? 'Band average' : 'Age band';
+  let basis = baseBasis;
 
   if ((band === 'adult' || band === 'older') && age && weight && height) {
     const offset = sex === 'male' ? 5 : sex === 'female' ? -161 : -78;
@@ -757,7 +760,7 @@ function mapBasketToThemeWeek(lpResult, household) {
   const cuisine = getCuisine();
   const pantry = new Set(cuisine?.pantry || []);
   const dayTemplates = cuisine?.days || [];
-  const cap = Math.max(1, household?.budgetWeight || 2);
+  const cap = Math.max(1, household?.energyRatio || 2);
   const mealPattern = cuisine?.meals || {
     breakfast: [['grain_starch'], ['dairy', 'egg'], ['fruit'], ['nut_seed']],
     lunch: [['legume', 'fish_fatty', 'shellfish', 'egg'], ['grain_starch'], ['veg_leafy', 'veg_cruciferous', 'veg_other']],
@@ -983,7 +986,9 @@ function renderWatchAlerts(active, household, std) {
     boxes.push(`
       <div class="alert alert-warn">
         <strong>Toddler scaling active (${household.counts.toddler} × age 1–3y):</strong>
-        Added 1,000 kcal, 7 mg iron, 700 mg calcium, 3 mg zinc, 15 g WHO fibre floor, and strict ≤800 mg sodium cap per toddler.
+        Added the 1–3y band baseline: 1,000 kcal, 7 mg iron, 700 mg calcium, 3 mg zinc,
+        15 g WHO fibre floor, and strict ≤800 mg sodium cap per toddler. Personalized weight/activity
+        profiles adjust energy from that baseline.
         <em>Kitchen rule:</em> pull toddler portions <strong>before salting or adding heat</strong>, serve whole-fat dairy, and do not force adult fibre loads.
       </div>
     `);
@@ -1415,7 +1420,7 @@ function renderCitationsTab() {
     <ul class="cite-list">
       <li><strong>HiGHS WASM LP Solver:</strong> Runs exact simplex linear programming in your browser. The main pass minimizes food cost subject to household nutrient floors/ceilings and food-group minimums. Allergen exclusions only remove foods, so a feasible restricted cost is always ≥ the unrestricted cost. If food-only targets cannot be met, a labelled minimum-shortfall fallback runs and the allergen premium is reported as n/a.</li>
       <li><strong>Continuous age bands:</strong> Toddler 1–3y, child 4–12y, teen 13–17y, adult 18–50y, older adult 51y+. Child 4–8y and 9–12y sub-bands use WHO/NASEM reference values; older adults raise calcium to 1,200 mg and vitamin D to 800 IU. Infants under 1 are out of scope because infant feeding needs medical guidance.</li>
-      <li><strong>Optional profile details:</strong> Counts alone use band averages. Age re-buckets the profile and can refine child reference rows; age plus sex can raise iron floors; height, weight, and activity refine energy with documented fallbacks. No optional field is required.</li>
+      <li><strong>Optional profile details:</strong> Counts alone use band averages. Age re-buckets the profile and can refine child reference rows; age plus sex can raise iron floors; height, weight, and activity refine energy with documented fallbacks. No optional field is required. Complete adult age/height/weight uses the Mifflin–St Jeor resting-energy equation with standard activity multipliers; partial profiles use band- and weight-scaled estimates, and prefer-not-to-say/other uses a neutral mid-point offset. <a href="https://pubmed.ncbi.nlm.nih.gov/2305711/" target="_blank" rel="noopener">[Mifflin–St Jeor 1990]</a></li>
     </ul>
     <h4>Nutrition Standards</h4>
     <ul class="cite-list">${stdRows}</ul>
@@ -1486,7 +1491,8 @@ function renderHouseholdSummary() {
 
   const toggle = document.getElementById('btn-toggle-profiles');
   if (toggle) {
-    toggle.textContent = state.prefs.profilesOpen ? 'Back to counts only' : 'Customize people';
+    toggle.textContent = state.prefs.profilesOpen ? 'Hide details' : 'Customize people';
+    toggle.setAttribute('aria-expanded', String(state.prefs.profilesOpen));
   }
   const panel = document.getElementById('profiles-panel');
   if (panel) panel.hidden = !state.prefs.profilesOpen;
@@ -1503,10 +1509,16 @@ function basisBadge(r) {
 }
 
 function personBasisHtml(r) {
+  const energyNote = r.energyBasis !== 'Band average' ? ` (${r.energyBasis})` : '';
+  const nutrientNote =
+    r.nutrientBasis !== 'Band average' && r.nutrientBasis !== r.energyBasis
+      ? ` (${r.nutrientBasis})`
+      : '';
+  const iron = fmt(r.targets.iron_mg, Number.isInteger(r.targets.iron_mg) ? 0 : 1);
   return `
     ${basisBadge(r)}
-    <span><strong>~${fmt(r.kcal)} kcal/day</strong> · ${r.energyBasis}</span>
-    <span>Iron ${fmt(r.targets.iron_mg, 1)} mg · Calcium ${fmt(r.targets.calcium_mg)} mg · ${r.nutrientBasis}</span>
+    <span><strong>~${fmt(r.kcal)} kcal/day</strong>${energyNote}</span>
+    <span>Iron ${iron} mg · Calcium ${fmt(r.targets.calcium_mg)} mg · Vit D ${fmt(r.targets.vitD_iu)} IU${nutrientNote}</span>
   `;
 }
 
@@ -1545,7 +1557,7 @@ function renderProfiles() {
             <summary>Add optional details</summary>
             <div class="detail-grid">
               <label>Age (years)
-                <input type="number" min="0" max="120" inputmode="numeric" data-field="age" value="${escapeAttr(
+                <input type="number" min="1" max="120" inputmode="numeric" data-field="age" value="${escapeAttr(
                   d.age
                 )}" placeholder="Band average" />
               </label>
@@ -1692,13 +1704,24 @@ function handleProfileField(card, target, commit = false) {
   }
 
   if (field in person.details) {
+    if (field === 'age') {
+      const rawAge = Number.parseFloat(target.value);
+      if (commit && target.value !== '' && Number.isFinite(rawAge) && rawAge < 1) {
+        person.details.age = '';
+        target.value = '';
+        savePrefs();
+        renderHouseholdSummary();
+        renderCardBasis(card, person);
+        scheduleProfileRender();
+        return;
+      }
+    }
     person.details[field] = target.value;
     if (field === 'age') {
       const age = profileNum(target.value);
       if (commit && age !== null) {
         const autoBand =
-          age < 1 ? 'toddler'
-            : age <= 3 ? 'toddler'
+          age <= 3 ? 'toddler'
             : age <= 12 ? 'child'
             : age <= 17 ? 'teen'
             : age <= 50 ? 'adult'
