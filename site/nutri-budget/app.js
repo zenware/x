@@ -30,27 +30,9 @@ const NUTRIENT_META = [
   { key: 'omega3_g', label: 'Omega-3', unit: 'g', dir: 'min', layer: 'Micro' },
 ];
 
-// Age-band daily reference targets (WHO 2023 + NASEM DRIs)
+// Age-band daily reference targets (WHO 2023 + NASEM DRIs).
+// Infants under 1 are intentionally out of scope: infant feeding needs medical guidance.
 const AGE_BAND_TARGETS = {
-  kid: {
-    kcal: 1600,
-    protein_g: 36,
-    fiber_g: 21, // WHO 2023 ages 6-9 / 6-12
-    sat_fat_pct_max: 10,
-    sodium_mg_max: 1500,
-    potassium_mg: 2500,
-    iron_mg: 10,
-    calcium_mg: 1100,
-    zinc_mg: 8,
-    vitD_iu: 600,
-    folate_mcg: 300,
-    b12_mcg: 1.8,
-    vitE_mg: 11,
-    vitC_mg: 45,
-    iodine_mcg: 120,
-    omega3_g: 0.9,
-    budget_weight: 0.78,
-  },
   toddler: {
     kcal: 1000,
     protein_g: 16, // FAO safe floor; do not restrict protein in toddlers
@@ -70,6 +52,150 @@ const AGE_BAND_TARGETS = {
     omega3_g: 0.7,
     budget_weight: 0.48,
   },
+  child_4_8: {
+    kcal: 1500,
+    protein_g: 19,
+    fiber_g: 25,
+    sat_fat_pct_max: 10,
+    sodium_mg_max: 1200,
+    potassium_mg: 2300,
+    iron_mg: 10,
+    calcium_mg: 1000,
+    zinc_mg: 5,
+    vitD_iu: 600,
+    folate_mcg: 200,
+    b12_mcg: 1.2,
+    vitE_mg: 7,
+    vitC_mg: 25,
+    iodine_mcg: 90,
+    omega3_g: 0.9,
+    budget_weight: 0.65,
+  },
+  child_9_13: {
+    kcal: 1800,
+    protein_g: 34,
+    fiber_g: 26,
+    sat_fat_pct_max: 10,
+    sodium_mg_max: 1500,
+    potassium_mg: 2500,
+    iron_mg: 8,
+    calcium_mg: 1300,
+    zinc_mg: 8,
+    vitD_iu: 600,
+    folate_mcg: 300,
+    b12_mcg: 1.8,
+    vitE_mg: 11,
+    vitC_mg: 45,
+    iodine_mcg: 120,
+    omega3_g: 1.0,
+    budget_weight: 0.85,
+  },
+  child: {
+    kcal: 1600,
+    protein_g: 27,
+    fiber_g: 25,
+    sat_fat_pct_max: 10,
+    sodium_mg_max: 1350,
+    potassium_mg: 2400,
+    iron_mg: 9,
+    calcium_mg: 1150,
+    zinc_mg: 6.5,
+    vitD_iu: 600,
+    folate_mcg: 250,
+    b12_mcg: 1.5,
+    vitE_mg: 9,
+    vitC_mg: 35,
+    iodine_mcg: 105,
+    omega3_g: 0.95,
+    budget_weight: 0.75,
+  },
+  teen: {
+    kcal: 2200,
+    protein_g: 46,
+    fiber_g: 30,
+    sat_fat_pct_max: 10,
+    sodium_mg_max: 2300,
+    potassium_mg: 3000,
+    iron_mg: 11,
+    calcium_mg: 1300,
+    zinc_mg: 10,
+    vitD_iu: 600,
+    folate_mcg: 400,
+    b12_mcg: 2.4,
+    vitE_mg: 15,
+    vitC_mg: 70,
+    iodine_mcg: 150,
+    omega3_g: 1.3,
+    budget_weight: 1.0,
+  },
+};
+
+const BAND_DEFS = {
+  toddler: {
+    label: 'Toddler',
+    range: '1–3y',
+    short: 'toddler',
+    plural: 'toddlers',
+    refWeight: 12,
+    refHeight: 88,
+    targets: 'toddler',
+    budgetWeight: 0.48,
+  },
+  child: {
+    label: 'Child',
+    range: '4–12y',
+    short: 'child',
+    plural: 'children',
+    refWeight: 30,
+    refHeight: 135,
+    targets: 'child',
+    budgetWeight: 0.75,
+  },
+  teen: {
+    label: 'Teen',
+    range: '13–17y',
+    short: 'teen',
+    plural: 'teens',
+    refWeight: 55,
+    refHeight: 163,
+    targets: 'teen',
+    budgetWeight: 1.0,
+  },
+  adult: {
+    label: 'Adult',
+    range: '18–50y',
+    short: 'adult',
+    plural: 'adults',
+    refWeight: 70,
+    refHeight: 170,
+    targets: null, // use the selected nutrition standard
+    budgetWeight: 1.0,
+  },
+  older: {
+    label: 'Older adult',
+    range: '51y+',
+    short: 'older adult',
+    plural: 'older adults',
+    refWeight: 70,
+    refHeight: 168,
+    targets: null, // standard targets + older-adult overrides
+    budgetWeight: 1.0,
+  },
+};
+
+const BAND_ORDER = ['toddler', 'child', 'teen', 'adult', 'older'];
+
+const NUTRIENT_KEYS = [
+  'kcal', 'protein_g', 'fiber_g', 'sodium_mg_max', 'potassium_mg',
+  'iron_mg', 'calcium_mg', 'zinc_mg', 'vitD_iu', 'folate_mcg',
+  'b12_mcg', 'vitE_mg', 'vitC_mg', 'iodine_mcg', 'omega3_g',
+];
+
+const ACTIVITY = {
+  sedentary: { label: 'Sedentary', mult: 1.2 },
+  light: { label: 'Light', mult: 1.375 },
+  moderate: { label: 'Moderate', mult: 1.55 },
+  active: { label: 'Active', mult: 1.725 },
 };
 
 const state = {
@@ -84,6 +210,7 @@ const state = {
   prefs: {
     standardId: 'convergence',
     budgetId: 'usda_thrifty',
+    // Legacy count fields are only used to seed profiles on first run or upgrade.
     adults: 2,
     kids: 0,
     toddlers: 1,
@@ -92,6 +219,8 @@ const state = {
     dietPattern: 'omnivore',
     cuisineId: 'western',
     excludedFoods: [],
+    profiles: [],
+    profilesOpen: false,
   },
   priceOverrides: {},
   checkedItems: {},
@@ -104,6 +233,17 @@ function loadSavedState() {
     if (p && typeof p === 'object') Object.assign(state.prefs, p);
     if (!Array.isArray(state.prefs.excludedAllergens)) state.prefs.excludedAllergens = [];
     if (!Array.isArray(state.prefs.excludedFoods)) state.prefs.excludedFoods = [];
+    if (!Array.isArray(state.prefs.profiles) || state.prefs.profiles.length === 0) {
+      state.prefs.profiles = legacyProfilesFromCounts(state.prefs);
+    }
+    state.prefs.profiles = normalizeProfiles(state.prefs.profiles);
+    if (state.prefs.profiles.length === 0) {
+      state.prefs.profiles = [makeProfile('adult')];
+    }
+    state.prefs.profilesOpen = Boolean(state.prefs.profilesOpen);
+    delete state.prefs.adults;
+    delete state.prefs.kids;
+    delete state.prefs.toddlers;
     const pr = JSON.parse(localStorage.getItem(STORAGE_KEYS.prices) || 'null');
     if (pr && typeof pr === 'object') state.priceOverrides = pr;
     const ch = JSON.parse(localStorage.getItem(STORAGE_KEYS.checked) || 'null');
@@ -111,9 +251,206 @@ function loadSavedState() {
   } catch (_) {}
 }
 
-function savePrefs() { localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs)); }
+function savePrefs() {
+  delete state.prefs.adults;
+  delete state.prefs.kids;
+  delete state.prefs.toddlers;
+  localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(state.prefs));
+}
 function savePrices() { localStorage.setItem(STORAGE_KEYS.prices, JSON.stringify(state.priceOverrides)); }
 function saveChecked() { localStorage.setItem(STORAGE_KEYS.checked, JSON.stringify(state.checkedItems)); }
+
+let profileSeq = 1;
+function nextProfileId() { return `p${profileSeq++}`; }
+
+function makeProfile(band = 'adult') {
+  return {
+    id: nextProfileId(),
+    name: '',
+    band: BAND_DEFS[band] ? band : 'adult',
+    details: { age: '', sex: 'prefer', height: '', weight: '', activity: 'moderate' },
+  };
+}
+
+function legacyProfilesFromCounts(prefs) {
+  const out = [];
+  const legacy = {
+    adult: Math.max(0, Number(prefs.adults) || 0),
+    child: Math.max(0, Number(prefs.kids) || 0),
+    toddler: Math.max(0, Number(prefs.toddlers) || 0),
+  };
+  for (const band of [...BAND_ORDER].reverse()) {
+    for (let i = 0; i < legacy[band]; i++) out.push(makeProfile(band));
+  }
+  return out;
+}
+
+function normalizeProfiles(profiles) {
+  const out = [];
+  if (!Array.isArray(profiles)) return out;
+  for (const raw of profiles) {
+    if (!raw || typeof raw !== 'object' || !BAND_DEFS[raw.band]) continue;
+    const details = raw.details || {};
+    const id = typeof raw.id === 'string' && raw.id ? raw.id : nextProfileId();
+    const match = /^p(\d+)$/.exec(id);
+    if (match) profileSeq = Math.max(profileSeq, Number(match[1]) + 1);
+    out.push({
+      id,
+      name: typeof raw.name === 'string' ? raw.name : '',
+      band: raw.band,
+      details: {
+        age: details.age ?? '',
+        sex: ['prefer', 'female', 'male', 'other'].includes(details.sex) ? details.sex : 'prefer',
+        height: details.height ?? '',
+        weight: details.weight ?? '',
+        activity: ACTIVITY[details.activity] ? details.activity : 'moderate',
+      },
+    });
+  }
+  return out;
+}
+
+function profileNum(value) {
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function clampNum(value, lo, hi) {
+  return Math.min(hi, Math.max(lo, value));
+}
+
+function countProfiles() {
+  const counts = { toddler: 0, child: 0, teen: 0, adult: 0, older: 0 };
+  for (const p of state.prefs.profiles) {
+    if (counts[p.band] !== undefined) counts[p.band] += 1;
+  }
+  return counts;
+}
+
+function resolveBandBase(band, age, std) {
+  if (band === 'adult') {
+    return { targets: { ...std.targets }, basis: 'Band average', budgetWeight: 1.0 };
+  }
+  if (band === 'older') {
+    return {
+      targets: {
+        ...std.targets,
+        calcium_mg: Math.max(std.targets.calcium_mg || 0, 1200),
+        vitD_iu: Math.max(std.targets.vitD_iu || 0, 800),
+      },
+      basis: 'Band average',
+      budgetWeight: 1.0,
+    };
+  }
+  if (band === 'child') {
+    if (age !== null && age >= 4 && age <= 8) {
+      return {
+        targets: { ...AGE_BAND_TARGETS.child_4_8 },
+        basis: 'Age 4–8',
+        budgetWeight: AGE_BAND_TARGETS.child_4_8.budget_weight,
+      };
+    }
+    if (age !== null && age >= 9 && age <= 12) {
+      return {
+        targets: { ...AGE_BAND_TARGETS.child_9_13 },
+        basis: 'Age 9–12',
+        budgetWeight: AGE_BAND_TARGETS.child_9_13.budget_weight,
+      };
+    }
+    return {
+      targets: { ...AGE_BAND_TARGETS.child },
+      basis: 'Band average',
+      budgetWeight: AGE_BAND_TARGETS.child.budget_weight,
+    };
+  }
+  const entry = AGE_BAND_TARGETS[band] || AGE_BAND_TARGETS.child;
+  return {
+    targets: { ...entry },
+    basis: 'Band average',
+    budgetWeight: entry.budget_weight ?? 1.0,
+  };
+}
+
+function applySexTargetOverrides(band, sex, targets) {
+  const t = { ...targets };
+  let label = '';
+  if (band === 'adult' && sex === 'female' && (t.iron_mg || 0) < 18) {
+    t.iron_mg = 18;
+    label = 'Adult female 19–50';
+  } else if (band === 'teen' && sex === 'female' && (t.iron_mg || 0) < 15) {
+    t.iron_mg = 15;
+    label = 'Teen female';
+  }
+  return { targets: t, label };
+}
+
+function estimateEnergy(person, band, baseTargets, baseBasis) {
+  const d = person.details || {};
+  const age = profileNum(d.age);
+  const weight = profileNum(d.weight);
+  const height = profileNum(d.height);
+  const sex = d.sex || 'prefer';
+  const activity = ACTIVITY[d.activity] || ACTIVITY.moderate;
+  const refWeight = BAND_DEFS[band]?.refWeight || 70;
+  let kcal = baseTargets.kcal;
+  let basis = baseBasis === 'Band average' ? 'Band average' : 'Age band';
+
+  if ((band === 'adult' || band === 'older') && age && weight && height) {
+    const offset = sex === 'male' ? 5 : sex === 'female' ? -161 : -78;
+    const bmr = 10 * weight + 6.25 * height - 5 * age + offset;
+    kcal = bmr * activity.mult;
+    basis = 'Mifflin–St Jeor';
+  } else if (weight) {
+    kcal =
+      baseTargets.kcal *
+      clampNum(weight / refWeight, 0.75, 1.35) *
+      (activity.mult / ACTIVITY.moderate.mult);
+    basis = d.activity && d.activity !== 'moderate' ? 'Weight + activity' : 'Weight-scaled';
+  } else if (d.activity && d.activity !== 'moderate') {
+    kcal = baseTargets.kcal * (activity.mult / ACTIVITY.moderate.mult);
+    basis = 'Band + activity';
+  }
+
+  return { kcal: Math.round(kcal / 10) * 10, basis };
+}
+
+function resolvePerson(person, std) {
+  const band = BAND_DEFS[person.band] ? person.band : 'adult';
+  const details = person.details || {};
+  const age = profileNum(details.age);
+  const sex = details.sex || 'prefer';
+  const base = resolveBandBase(band, age, std);
+  const sexResult = applySexTargetOverrides(band, sex, base.targets);
+  const energy = estimateEnergy(person, band, base.targets, base.basis);
+  const nutrientBasis = sexResult.label || base.basis;
+  return {
+    band,
+    targets: { ...sexResult.targets, kcal: energy.kcal },
+    kcal: energy.kcal,
+    energyBasis: energy.basis,
+    nutrientBasis,
+    budgetWeight: base.budgetWeight,
+    personalized:
+      energy.basis !== 'Band average' || nutrientBasis !== 'Band average',
+  };
+}
+
+function formatCounts(counts) {
+  const parts = [];
+  for (const band of [...BAND_ORDER].reverse()) {
+    const n = counts[band] || 0;
+    if (!n) continue;
+    parts.push(`${n} ${n === 1 ? BAND_DEFS[band].short : BAND_DEFS[band].plural}`);
+  }
+  return parts.join(', ') || '1 adult';
+}
+
+function escapeAttr(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;');
+}
 
 function getPrice(food) {
   const override = state.priceOverrides[food.id];
@@ -147,40 +484,29 @@ function getEligibleFoods(excludedAllergens = state.prefs.excludedAllergens) {
 }
 
 function getHouseholdTargets(std) {
-  const adults = Math.max(0, Number(state.prefs.adults) || 0);
-  const kids = Math.max(0, Number(state.prefs.kids) || 0);
-  const toddlers = Math.max(0, Number(state.prefs.toddlers) || 0);
-  const safeAdults = adults + kids + toddlers === 0 ? 1 : adults;
+  const people = state.prefs.profiles.map((p) => resolvePerson(p, std));
+  if (people.length === 0) people.push(resolvePerson(makeProfile('adult'), std));
 
   const daily = {};
-  const keys = [
-    'kcal', 'protein_g', 'fiber_g', 'sodium_mg_max', 'potassium_mg',
-    'iron_mg', 'calcium_mg', 'zinc_mg', 'vitD_iu', 'folate_mcg',
-    'b12_mcg', 'vitE_mg', 'vitC_mg', 'iodine_mcg', 'omega3_g',
-  ];
-  for (const k of keys) {
-    daily[k] =
-      safeAdults * std.targets[k] +
-      kids * AGE_BAND_TARGETS.kid[k] +
-      toddlers * AGE_BAND_TARGETS.toddler[k];
-  }
-  const totalKcal = daily.kcal || 2000;
-  const maxSatKcal =
-    safeAdults * std.targets.kcal * (std.targets.sat_fat_pct_max / 100) +
-    kids * AGE_BAND_TARGETS.kid.kcal * (AGE_BAND_TARGETS.kid.sat_fat_pct_max / 100) +
-    toddlers * AGE_BAND_TARGETS.toddler.kcal * (AGE_BAND_TARGETS.toddler.sat_fat_pct_max / 100);
-  daily.sat_fat_pct_max = (maxSatKcal / totalKcal) * 100;
+  for (const k of NUTRIENT_KEYS) daily[k] = 0;
+  let maxSatKcal = 0;
+  let budgetWeight = 0;
 
-  const budgetWeight =
-    safeAdults * 1.0 +
-    kids * AGE_BAND_TARGETS.kid.budget_weight +
-    toddlers * AGE_BAND_TARGETS.toddler.budget_weight;
+  for (const person of people) {
+    for (const k of NUTRIENT_KEYS) daily[k] += person.targets[k] || 0;
+    maxSatKcal += person.targets.kcal * ((person.targets.sat_fat_pct_max || 10) / 100);
+    budgetWeight += person.budgetWeight;
+  }
+
+  const totalKcal = daily.kcal || 2000;
+  daily.sat_fat_pct_max = (maxSatKcal / totalKcal) * 100;
 
   return {
     daily,
-    counts: { adults: safeAdults, kids, toddlers },
+    counts: countProfiles(),
     energyRatio: daily.kcal / 2000,
     budgetWeight,
+    people,
   };
 }
 
@@ -193,10 +519,16 @@ function getWatchedNutrients() {
   }
   for (const n of getDietPattern()?.watchNutrients || []) watched.add(n);
   if (state.prefs.winterVitD) watched.add('vitD_iu');
-  if ((Number(state.prefs.toddlers) || 0) > 0) {
+  const counts = countProfiles();
+  if (counts.toddler > 0 || counts.child > 0 || counts.teen > 0) {
     watched.add('iron_mg');
     watched.add('calcium_mg');
     watched.add('vitD_iu');
+  }
+  if (counts.older > 0) {
+    watched.add('calcium_mg');
+    watched.add('vitD_iu');
+    watched.add('b12_mcg');
   }
   return watched;
 }
@@ -647,12 +979,22 @@ function renderWatchAlerts(active, household, std) {
   const el = document.getElementById('watch-alerts');
   const boxes = [];
 
-  if (household.counts.toddlers > 0) {
+  if (household.counts.toddler > 0) {
     boxes.push(`
       <div class="alert alert-warn">
-        <strong>Toddler scaling active (${household.counts.toddlers} × age 1–3y):</strong>
+        <strong>Toddler scaling active (${household.counts.toddler} × age 1–3y):</strong>
         Added 1,000 kcal, 7 mg iron, 700 mg calcium, 3 mg zinc, 15 g WHO fibre floor, and strict ≤800 mg sodium cap per toddler.
         <em>Kitchen rule:</em> pull toddler portions <strong>before salting or adding heat</strong>, serve whole-fat dairy, and do not force adult fibre loads.
+      </div>
+    `);
+  }
+
+  if (household.counts.older > 0) {
+    boxes.push(`
+      <div class="alert">
+        <strong>Older adult scaling active (${household.counts.older} × age 51y+):</strong>
+        Calcium floor raised to <strong>1,200 mg/day</strong> and vitamin D to <strong>800 IU/day</strong>.
+        Protein stays at the standard floor; check B12 intake and fortified foods if appetite or absorption is reduced.
       </div>
     `);
   }
@@ -844,8 +1186,8 @@ function renderNutrientsTab(active, household, std, watched) {
   const c = household.counts;
   el.innerHTML = `
     <p class="muted small" style="margin-top:0">
-      Daily household average (${c.adults} adult${c.adults !== 1 ? 's' : ''}${c.kids ? `, ${c.kids} kid${c.kids !== 1 ? 's' : ''}` : ''}${c.toddlers ? `, ${c.toddlers} toddler${c.toddlers !== 1 ? 's' : ''}` : ''})
-      vs. <strong>${std.name}</strong> + WHO/NASEM pediatric age bands.
+      Daily household average (${formatCounts(c)})
+      vs. <strong>${std.name}</strong> + WHO/NASEM age-band profiles.
     </p>
     <div class="table-wrap">
       <table>
@@ -892,7 +1234,7 @@ function renderShoppingTab(active, household) {
   el.innerHTML = `
     <div class="row-between" style="margin-bottom:0.75rem">
       <p class="muted small" style="margin:0">
-        Exact LP weekly basket for <strong>${c.adults}A / ${c.kids}K / ${c.toddlers}T</strong> · Total: <strong>$${fmt(active.weekTotals.cost, 2)}</strong>
+        Exact LP weekly basket for <strong>${formatCounts(c)}</strong> · Total: <strong>$${fmt(active.weekTotals.cost, 2)}</strong>
       </p>
       <button class="btn-secondary" id="btn-clear-checks">Uncheck all</button>
     </div>
@@ -1072,7 +1414,8 @@ function renderCitationsTab() {
     <h4>Solver Engine &amp; Monotonicity Guarantee</h4>
     <ul class="cite-list">
       <li><strong>HiGHS WASM LP Solver:</strong> Runs exact simplex linear programming in your browser. The main pass minimizes food cost subject to household nutrient floors/ceilings and food-group minimums. Allergen exclusions only remove foods, so a feasible restricted cost is always ≥ the unrestricted cost. If food-only targets cannot be met, a labelled minimum-shortfall fallback runs and the allergen premium is reported as n/a.</li>
-      <li><strong>Pediatric Age Bands:</strong> Toddler (1–3y) and Child (6–12y) targets from WHO 2023 Carbohydrate Guideline (15 g / 21 g fibre) and NASEM DRIs (7 mg toddler iron, 700 mg calcium, 600 IU vitamin D, reduced sodium).</li>
+      <li><strong>Continuous age bands:</strong> Toddler 1–3y, child 4–12y, teen 13–17y, adult 18–50y, older adult 51y+. Child 4–8y and 9–12y sub-bands use WHO/NASEM reference values; older adults raise calcium to 1,200 mg and vitamin D to 800 IU. Infants under 1 are out of scope because infant feeding needs medical guidance.</li>
+      <li><strong>Optional profile details:</strong> Counts alone use band averages. Age re-buckets the profile and can refine child reference rows; age plus sex can raise iron floors; height, weight, and activity refine energy with documented fallbacks. No optional field is required.</li>
     </ul>
     <h4>Nutrition Standards</h4>
     <ul class="cite-list">${stdRows}</ul>
@@ -1095,13 +1438,298 @@ function renderCitationsTab() {
   `;
 }
 
+function renderHouseholdSummary() {
+  const std = state.standards[state.prefs.standardId] || state.standards.convergence;
+  const counts = countProfiles();
+  const total = state.prefs.profiles.length;
+
+  const chipWrap = document.getElementById('household-chips');
+  if (chipWrap) {
+    const bits = [`${total} ${total === 1 ? 'person' : 'people'}`];
+    for (const band of [...BAND_ORDER].reverse()) {
+      const n = counts[band];
+      if (!n) continue;
+      bits.push(`${n} ${n === 1 ? BAND_DEFS[band].short : BAND_DEFS[band].plural}`);
+    }
+    chipWrap.innerHTML = bits
+      .map((x, i) => `<span class="chip ${i === 0 ? 'chip-total' : ''}">${x}</span>`)
+      .join('');
+  }
+
+  const stepperWrap = document.getElementById('household-steppers');
+  if (stepperWrap) {
+    stepperWrap.innerHTML = BAND_ORDER.map((band) => {
+      const b = BAND_DEFS[band];
+      const n = counts[band];
+      return `
+        <div class="stepper">
+          <span class="stepper-label">${b.plural} <span class="stepper-range">${b.range}</span></span>
+          <button type="button" data-band="${band}" data-delta="-1" ${
+            n === 0 || total === 1 ? 'disabled' : ''
+          } aria-label="Remove ${b.short}">−</button>
+          <strong class="stepper-value">${n}</strong>
+          <button type="button" data-band="${band}" data-delta="1" aria-label="Add ${b.short}">+</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const basis = document.getElementById('household-basis');
+  if (basis) {
+    const people = state.prefs.profiles.map((p) => resolvePerson(p, std));
+    const personalized = people.filter((r) => r.personalized).length;
+    basis.textContent =
+      personalized === 0
+        ? `Using band averages for all ${total} ${total === 1 ? 'person' : 'people'}.`
+        : `${personalized} of ${total} ${total === 1 ? 'person' : 'people'} personalized; the rest use band averages.`;
+  }
+
+  const toggle = document.getElementById('btn-toggle-profiles');
+  if (toggle) {
+    toggle.textContent = state.prefs.profilesOpen ? 'Back to counts only' : 'Customize people';
+  }
+  const panel = document.getElementById('profiles-panel');
+  if (panel) panel.hidden = !state.prefs.profilesOpen;
+}
+
+function basisBadge(r) {
+  const energyCustom = r.energyBasis !== 'Band average';
+  const nutrientCustom = r.nutrientBasis !== 'Band average';
+  if (energyCustom && nutrientCustom) return '<span class="badge badge-good">Personalized</span>';
+  if (energyCustom || nutrientCustom) {
+    return '<span class="badge badge-warn">Partly personalized</span>';
+  }
+  return '<span class="badge">Band average</span>';
+}
+
+function personBasisHtml(r) {
+  return `
+    ${basisBadge(r)}
+    <span><strong>~${fmt(r.kcal)} kcal/day</strong> · ${r.energyBasis}</span>
+    <span>Iron ${fmt(r.targets.iron_mg, 1)} mg · Calcium ${fmt(r.targets.calcium_mg)} mg · ${r.nutrientBasis}</span>
+  `;
+}
+
+function renderProfiles() {
+  const list = document.getElementById('profiles-list');
+  if (!list) return;
+  const std = state.standards[state.prefs.standardId] || state.standards.convergence;
+  list.innerHTML = state.prefs.profiles
+    .map((p, i) => {
+      const d = p.details;
+      const r = resolvePerson(p, std);
+      const name = p.name || `Person ${i + 1}`;
+      const avatarText = p.name ? p.name.slice(0, 1).toUpperCase() : String(i + 1);
+      const hasDetails = Boolean(
+        d.age || d.height || d.weight || d.sex !== 'prefer' || d.activity !== 'moderate'
+      );
+      return `
+        <article class="person-card" data-profile-id="${escapeAttr(p.id)}">
+          <div class="person-head">
+            <div class="person-avatar" data-avatar>${escapeAttr(avatarText)}</div>
+            <input class="person-name" data-field="name" placeholder="${escapeAttr(name)}" value="${escapeAttr(
+              p.name
+            )}" aria-label="Person name" />
+            <select class="person-band" data-field="band" aria-label="Age band">
+              ${BAND_ORDER.map(
+                (band) =>
+                  `<option value="${band}" ${p.band === band ? 'selected' : ''}>${BAND_DEFS[band].label} (${BAND_DEFS[band].range})</option>`
+              ).join('')}
+            </select>
+            <button type="button" class="btn-secondary btn-small person-remove" data-remove ${
+              state.prefs.profiles.length === 1 ? 'disabled' : ''
+            }>Remove</button>
+          </div>
+          <div class="person-basis">${personBasisHtml(r)}</div>
+          <details class="person-details" ${hasDetails ? 'open' : ''}>
+            <summary>Add optional details</summary>
+            <div class="detail-grid">
+              <label>Age (years)
+                <input type="number" min="0" max="120" inputmode="numeric" data-field="age" value="${escapeAttr(
+                  d.age
+                )}" placeholder="Band average" />
+              </label>
+              <label>Sex
+                <select data-field="sex">
+                  ${[
+                    ['prefer', 'Prefer not to say'],
+                    ['female', 'Female'],
+                    ['male', 'Male'],
+                    ['other', 'Other'],
+                  ]
+                    .map(
+                      ([value, label]) =>
+                        `<option value="${value}" ${d.sex === value ? 'selected' : ''}>${label}</option>`
+                    )
+                    .join('')}
+                </select>
+              </label>
+              <label>Height (cm)
+                <input type="number" min="0" max="250" inputmode="decimal" data-field="height" value="${escapeAttr(
+                  d.height
+                )}" placeholder="Band average" />
+              </label>
+              <label>Weight (kg)
+                <input type="number" min="0" max="300" inputmode="decimal" data-field="weight" value="${escapeAttr(
+                  d.weight
+                )}" placeholder="Band average" />
+              </label>
+              <label>Activity
+                <select data-field="activity">
+                  ${Object.entries(ACTIVITY)
+                    .map(
+                      ([value, a]) =>
+                        `<option value="${value}" ${d.activity === value ? 'selected' : ''}>${a.label}</option>`
+                    )
+                    .join('')}
+                </select>
+              </label>
+            </div>
+            <div class="detail-foot">
+              <span>Every field is optional. Clear a field to return to the band average.</span>
+              <button type="button" class="btn-secondary btn-small" data-clear>Use averages</button>
+            </div>
+          </details>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function renderCardBasis(card, person) {
+  const std = state.standards[state.prefs.standardId] || state.standards.convergence;
+  const basis = card.querySelector('.person-basis');
+  if (basis) basis.innerHTML = personBasisHtml(resolvePerson(person, std));
+}
+
+function refreshProfileBases() {
+  document.querySelectorAll('.person-card').forEach((card) => {
+    const person = state.prefs.profiles.find((p) => p.id === card.dataset.profileId);
+    if (person) renderCardBasis(card, person);
+  });
+}
+
+let profileRenderTimer = null;
+function scheduleProfileRender() {
+  clearTimeout(profileRenderTimer);
+  profileRenderTimer = setTimeout(() => {
+    renderAll();
+    renderHouseholdSummary();
+  }, 220);
+}
+
+function addPerson(band = 'adult') {
+  state.prefs.profiles.push(makeProfile(band));
+  savePrefs();
+  renderHouseholdSummary();
+  if (state.prefs.profilesOpen) renderProfiles();
+  renderAll();
+}
+
+function removePerson(id) {
+  if (state.prefs.profiles.length <= 1) return;
+  state.prefs.profiles = state.prefs.profiles.filter((p) => p.id !== id);
+  savePrefs();
+  renderHouseholdSummary();
+  if (state.prefs.profilesOpen) renderProfiles();
+  renderAll();
+}
+
+function removeLastBand(band) {
+  if (state.prefs.profiles.length <= 1) return;
+  for (let i = state.prefs.profiles.length - 1; i >= 0; i--) {
+    if (state.prefs.profiles[i].band === band) {
+      state.prefs.profiles.splice(i, 1);
+      savePrefs();
+      renderHouseholdSummary();
+      if (state.prefs.profilesOpen) renderProfiles();
+      renderAll();
+      return;
+    }
+  }
+}
+
+function resetProfile(id) {
+  const person = state.prefs.profiles.find((p) => p.id === id);
+  if (!person) return;
+  person.details = { age: '', sex: 'prefer', height: '', weight: '', activity: 'moderate' };
+  savePrefs();
+  renderHouseholdSummary();
+  if (state.prefs.profilesOpen) renderProfiles();
+  renderAll();
+}
+
+function toggleProfilesView() {
+  state.prefs.profilesOpen = !state.prefs.profilesOpen;
+  savePrefs();
+  renderHouseholdSummary();
+  if (state.prefs.profilesOpen) renderProfiles();
+}
+
+function handleProfileField(card, target, commit = false) {
+  const person = state.prefs.profiles.find((p) => p.id === card.dataset.profileId);
+  if (!person) return;
+  const field = target.dataset.field;
+  if (!field) return;
+
+  if (field === 'name') {
+    person.name = target.value;
+    const avatar = card.querySelector('[data-avatar]');
+    const index = state.prefs.profiles.findIndex((p) => p.id === person.id) + 1;
+    if (avatar) avatar.textContent = person.name ? person.name.slice(0, 1).toUpperCase() : String(index);
+    savePrefs();
+    renderHouseholdSummary();
+    return;
+  }
+
+  if (field === 'band') {
+    person.band = target.value;
+    savePrefs();
+    renderHouseholdSummary();
+    renderCardBasis(card, person);
+    scheduleProfileRender();
+    return;
+  }
+
+  if (field in person.details) {
+    person.details[field] = target.value;
+    if (field === 'age') {
+      const age = profileNum(target.value);
+      if (commit && age !== null) {
+        const autoBand =
+          age < 1 ? 'toddler'
+            : age <= 3 ? 'toddler'
+            : age <= 12 ? 'child'
+            : age <= 17 ? 'teen'
+            : age <= 50 ? 'adult'
+            : 'older';
+        if (person.band !== autoBand) {
+          person.band = autoBand;
+          const bandSelect = card.querySelector('[data-field="band"]');
+          if (bandSelect) bandSelect.value = autoBand;
+        }
+      }
+    }
+    savePrefs();
+    renderHouseholdSummary();
+    renderCardBasis(card, person);
+    scheduleProfileRender();
+  }
+}
+
 function wireControls() {
   const stdSel = document.getElementById('select-standard');
   stdSel.innerHTML = Object.values(state.standards)
     .map((s) => `<option value="${s.id}">${s.name.replace(' (Default)', '')}</option>`)
     .join('');
   stdSel.value = state.prefs.standardId;
-  stdSel.addEventListener('change', (e) => { state.prefs.standardId = e.target.value; savePrefs(); renderAll(); });
+  stdSel.addEventListener('change', (e) => {
+    state.prefs.standardId = e.target.value;
+    savePrefs();
+    renderHouseholdSummary();
+    if (state.prefs.profilesOpen) refreshProfileBases();
+    renderAll();
+  });
 
   const budSel = document.getElementById('select-budget');
   budSel.innerHTML = state.budgets
@@ -1138,18 +1766,38 @@ function wireControls() {
     renderAll();
   });
 
-  const bindNum = (id, key, max) => {
-    const inp = document.getElementById(id);
-    inp.value = state.prefs[key];
-    inp.addEventListener('change', (e) => {
-      state.prefs[key] = Math.max(0, Math.min(max, parseInt(e.target.value, 10) || 0));
-      savePrefs();
-      renderAll();
-    });
-  };
-  bindNum('input-adults', 'adults', 8);
-  bindNum('input-kids', 'kids', 8);
-  bindNum('input-toddlers', 'toddlers', 6);
+  const steppers = document.getElementById('household-steppers');
+  steppers.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-band]');
+    if (!btn) return;
+    const band = btn.dataset.band;
+    if (btn.dataset.delta === '1') addPerson(band);
+    else removeLastBand(band);
+  });
+
+  const profilesList = document.getElementById('profiles-list');
+  profilesList.addEventListener('input', (e) => {
+    const card = e.target.closest('.person-card');
+    if (card) handleProfileField(card, e.target, false);
+  });
+  profilesList.addEventListener('change', (e) => {
+    const card = e.target.closest('.person-card');
+    if (card) handleProfileField(card, e.target, true);
+  });
+  profilesList.addEventListener('click', (e) => {
+    const card = e.target.closest('.person-card');
+    if (!card) return;
+    const id = card.dataset.profileId;
+    if (e.target.closest('[data-remove]')) removePerson(id);
+    if (e.target.closest('[data-clear]')) resetProfile(id);
+  });
+
+  document.getElementById('btn-toggle-profiles').addEventListener('click', toggleProfilesView);
+  document.getElementById('btn-add-person').addEventListener('click', () => addPerson('adult'));
+
+  renderHouseholdSummary();
+  if (state.prefs.profilesOpen) renderProfiles();
+  savePrefs();
 
   const winterCb = document.getElementById('check-winter');
   winterCb.checked = state.prefs.winterVitD;
