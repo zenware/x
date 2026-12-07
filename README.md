@@ -11,6 +11,7 @@ Ultimately this is a playground; projects that mature may graduate to their own 
 Live site: **https://zenware.github.io/x/**
 
 - [Bloom Filter Visualizer](https://zenware.github.io/x/bloom-filter/) — interactive bit array, *k*-hash probing, and false-positive explorer
+- [Star Battle](https://zenware.github.io/x/star-battle/) — mobile-friendly two-not-touch puzzles with a unique-solution generator and offline play
 
 Static demos live in `site/` and deploy automatically via `.github/workflows/pages.yml`.
 

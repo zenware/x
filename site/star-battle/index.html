@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f1115" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Star Battle — zenware/x</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #0f1115;
+        --fg: #e7eaf0;
+        --muted: #98a2b3;
+        --card: #171a21;
+        --border: #272c36;
+        --accent: #60a5fa;
+        --good: #34d399;
+        --warn: #fbbf24;
+        --bad: #f87171;
+        --star: #fbbf24;
+        --edge: rgba(231, 234, 240, 0.58);
+        --reg-alpha: 0.20;
+        --gridline: rgba(231, 234, 240, 0.09);
+        --shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f8fafc;
+          --fg: #0f172a;
+          --muted: #475569;
+          --card: #ffffff;
+          --border: #e2e8f0;
+          --accent: #2563eb;
+          --good: #059669;
+          --warn: #b45309;
+          --bad: #dc2626;
+          --star: #d97706;
+          --edge: rgba(15, 23, 42, 0.62);
+          --reg-alpha: 0.26;
+          --gridline: rgba(15, 23, 42, 0.09);
+          --shadow: 0 18px 40px rgba(15, 23, 42, 0.1);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        line-height: 1.5;
+        min-height: 100svh;
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      main {
+        width: 100%;
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 1.2rem 1rem 3rem;
+      }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .crumb { font-size: 0.82rem; color: var(--muted); }
+      .crumb:hover { color: var(--accent); }
+
+      .page-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin: 0.4rem 0 0.9rem;
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.85rem;
+        letter-spacing: -0.035em;
+        line-height: 1.1;
+      }
+      .lead {
+        margin: 0.32rem 0 0;
+        color: var(--muted);
+        font-size: 0.92rem;
+        max-width: 54ch;
+      }
+      .badge {
+        flex: 0 0 auto;
+        margin-top: 0.35rem;
+        padding: 0.2rem 0.55rem;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 0.72rem;
+        white-space: nowrap;
+      }
+      .badge.ok { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
+      .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 0.75rem;
+        margin-bottom: 0.75rem;
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.55rem;
+      }
+      .seg {
+        display: flex;
+        gap: 0.3rem;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--fg);
+        border-radius: 8px;
+        padding: 0.48rem 0.7rem;
+        cursor: pointer;
+        min-height: 2.4rem;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:hover:not(:disabled) { border-color: var(--accent); }
+      button:disabled { opacity: 0.45; cursor: default; }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+        font-weight: 600;
+      }
+      .seg button {
+        min-width: 4.9rem;
+        padding: 0.42rem 0.6rem;
+        line-height: 1.08;
+        text-align: center;
+      }
+      .seg button span {
+        display: block;
+        font-size: 0.68rem;
+        opacity: 0.72;
+        font-weight: 400;
+        margin-top: 0.08rem;
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+      .seg button[aria-pressed="true"] span { opacity: 0.9; }
+
+      .game-panel { padding: 0.7rem; }
+      .status-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.6rem;
+        margin-bottom: 0.55rem;
+        min-height: 1.5rem;
+      }
+      #status {
+        flex: 1 1 14rem;
+        min-width: 0;
+        margin: 0;
+        font-size: 0.88rem;
+        color: var(--muted);
+        line-height: 1.35;
+      }
+      #status.good { color: var(--good); }
+      #status.bad { color: var(--bad); }
+      .chips {
+        display: flex;
+        gap: 0.3rem;
+        flex: 0 0 auto;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      .chip {
+        display: inline-block;
+        padding: 0.1rem 0.42rem;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 0.67rem;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .chip.done { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, var(--border)); }
+      .chip.over { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        margin-bottom: 0.65rem;
+      }
+      .toolbar .seg { margin-right: auto; }
+      .toolbar .seg button { min-width: 4.4rem; min-height: 2.15rem; padding: 0.3rem 0.55rem; }
+      .toolbar .btn { min-height: 2.15rem; padding: 0.3rem 0.58rem; font-size: 0.85rem; }
+
+      .board-shell {
+        --count-size: 1.45rem;
+        width: min(100%, 58vh, 540px);
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) var(--count-size);
+        grid-template-rows: minmax(0, 1fr) var(--count-size);
+        margin: 0 auto;
+      }
+      .board-area {
+        grid-area: 1 / 1;
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+      }
+      .board {
+        width: 100%;
+        height: 100%;
+        display: grid;
+        grid-template-columns: repeat(var(--n, 8), minmax(0, 1fr));
+        grid-template-rows: repeat(var(--n, 8), minmax(0, 1fr));
+        border: 2px solid var(--edge);
+        border-radius: 5px;
+        overflow: hidden;
+        background: var(--bg);
+        box-shadow: var(--shadow);
+      }
+      .board.solved { border-color: var(--good); }
+      .cell {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        margin: 0;
+        border: 0 solid var(--edge);
+        border-radius: 0;
+        background: hsl(var(--hue, 210) 62% 52% / var(--reg-alpha));
+        color: var(--fg);
+        font-size: clamp(1rem, 5.5vw, 2rem);
+        line-height: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        box-shadow: inset 0 0 0 1px var(--gridline);
+        user-select: none;
+      }
+      .cell:hover { filter: brightness(1.08); }
+      .cell:active { transform: scale(0.96); }
+      .cell:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+        z-index: 2;
+      }
+      .cell.et { border-top-width: 1.5px; }
+      .cell.el { border-left-width: 1.5px; }
+      .cell .glyph {
+        display: block;
+        transform: translateY(-0.01em);
+        pointer-events: none;
+      }
+      .cell[data-mark="star"] .glyph {
+        color: var(--star);
+        font-size: 1.08em;
+        text-shadow: 0 0 14px color-mix(in srgb, var(--star) 55%, transparent);
+      }
+      .cell[data-mark="x"] .glyph {
+        color: var(--muted);
+        font-size: 0.9em;
+        opacity: 0.75;
+      }
+      .cell.conflict {
+        background: color-mix(in srgb, var(--bad) 24%, hsl(var(--hue, 210) 58% 52% / var(--reg-alpha)));
+        box-shadow: inset 0 0 0 2px var(--bad);
+      }
+      .cell.conflict .glyph { color: var(--bad); text-shadow: none; }
+      .cell .region-tag {
+        position: absolute;
+        top: 1px;
+        left: 2px;
+        font-size: 0.4em;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: var(--fg);
+        opacity: 0.28;
+        pointer-events: none;
+      }
+
+      .row-counts {
+        grid-area: 1 / 2;
+        display: grid;
+        grid-template-rows: repeat(var(--n, 8), minmax(0, 1fr));
+        align-items: center;
+      }
+      .col-counts {
+        grid-area: 2 / 1;
+        display: grid;
+        grid-template-columns: repeat(var(--n, 8), minmax(0, 1fr));
+        align-items: center;
+      }
+      .corner { grid-area: 2 / 2; }
+      .count {
+        text-align: center;
+        font-size: 0.6rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+      }
+      .count.done { color: var(--good); font-weight: 700; }
+      .count.over { color: var(--bad); font-weight: 700; }
+
+      .loading {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.7rem;
+        background: color-mix(in srgb, var(--bg) 82%, transparent);
+        backdrop-filter: blur(2px);
+        border-radius: 5px;
+        z-index: 5;
+      }
+      .loading[hidden] { display: none; }
+      .loading p { margin: 0; color: var(--muted); font-size: 0.82rem; text-align: center; }
+      .spinner {
+        width: 2rem;
+        height: 2rem;
+        border-radius: 50%;
+        border: 3px solid var(--border);
+        border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner { animation-duration: 2.5s; }
+        .cell:active { transform: none; }
+      }
+
+      .win {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        padding: 0.6rem 1rem;
+        border-radius: 10px;
+        border: 1px solid var(--good);
+        background: color-mix(in srgb, var(--card) 92%, transparent);
+        color: var(--good);
+        font-weight: 700;
+        font-size: 1.05rem;
+        box-shadow: var(--shadow);
+        pointer-events: none;
+        z-index: 4;
+      }
+      .win[hidden] { display: none; }
+
+      .legend {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin-top: 0.55rem;
+        color: var(--muted);
+        font-size: 0.74rem;
+      }
+      .legend span { display: inline-flex; align-items: center; gap: 0.28rem; }
+      .legend .s { color: var(--star); font-size: 0.95rem; }
+      .legend .x { font-size: 0.9rem; }
+
+      details.rules {
+        margin-top: 0.8rem;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--card);
+        padding: 0.55rem 0.75rem;
+      }
+      details.rules summary {
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 0.88rem;
+        color: var(--fg);
+      }
+      details.rules p, details.rules ul {
+        color: var(--muted);
+        font-size: 0.86rem;
+      }
+      details.rules ul { padding-left: 1.15rem; margin: 0.45rem 0 0; }
+      details.rules li { margin: 0.28rem 0; }
+
+      footer {
+        margin-top: 2rem;
+        padding-top: 0.9rem;
+        border-top: 1px solid var(--border);
+        font-size: 0.78rem;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      @media (max-width: 520px) {
+        main { padding: 0.85rem 0.65rem 2.4rem; }
+        h1 { font-size: 1.6rem; }
+        .lead { font-size: 0.85rem; }
+        .badge { font-size: 0.65rem; margin-top: 0.5rem; }
+        .panel { padding: 0.62rem; }
+        .game-panel { padding: 0.58rem 0.4rem; }
+        .seg button { min-width: 4.3rem; font-size: 0.84rem; }
+        .toolbar .seg button { min-width: 4rem; }
+        .board-shell { --count-size: 1.3rem; }
+        .count { font-size: 0.55rem; }
+      }
+      @media (max-width: 380px) {
+        .controls { align-items: stretch; }
+        .seg { width: 100%; }
+        .seg button { flex: 1; min-width: 0; }
+        #newPuzzle { width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="crumb" href="../">← zenware/x</a>
+      <header class="page-head">
+        <div>
+          <h1>Star Battle</h1>
+          <p class="lead">
+            Place the required stars in every row, column, and colored region.
+            No two stars may touch — not even diagonally.
+          </p>
+        </div>
+        <span id="verified" class="badge">Generating…</span>
+      </header>
+
+      <section class="panel controls" aria-label="Puzzle options">
+        <div id="difficulty" class="seg" role="group" aria-label="Difficulty">
+          <button type="button" data-diff="easy" aria-pressed="false">
+            Easy<span>6×6 · 1★</span>
+          </button>
+          <button type="button" data-diff="classic" aria-pressed="false">
+            Classic<span>8×8 · 1★</span>
+          </button>
+          <button type="button" data-diff="tough" aria-pressed="true">
+            Tough<span>10×10 · 2★</span>
+          </button>
+        </div>
+        <button type="button" id="newPuzzle" class="primary">New puzzle</button>
+      </section>
+
+      <section class="game-panel panel" aria-label="Puzzle board">
+        <div class="status-row">
+          <p id="status" aria-live="polite">Generating a puzzle…</p>
+          <div class="chips" aria-hidden="true">
+            <span id="chipRows" class="chip">Rows</span>
+            <span id="chipCols" class="chip">Cols</span>
+            <span id="chipRegions" class="chip">Regions</span>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div id="brush" class="seg" role="group" aria-label="Tap action">
+            <button type="button" data-brush="star" aria-pressed="true">★ Star</button>
+            <button type="button" data-brush="mark" aria-pressed="false">× Mark</button>
+          </div>
+          <button type="button" id="undo" class="btn">Undo</button>
+          <button type="button" id="hint" class="btn">Hint</button>
+          <button type="button" id="clear" class="btn">Clear</button>
+        </div>
+
+        <div class="board-shell">
+          <div class="board-area">
+            <div id="board" class="board" role="grid" aria-label="Star Battle board"></div>
+            <div id="winBanner" class="win" hidden>Solved ✓</div>
+            <div id="loading" class="loading" hidden>
+              <div class="spinner" aria-hidden="true"></div>
+              <p id="loadingText">Building a unique board…</p>
+            </div>
+          </div>
+          <div id="rowCounts" class="row-counts" aria-hidden="true"></div>
+          <div id="colCounts" class="col-counts" aria-hidden="true"></div>
+          <div class="corner" aria-hidden="true"></div>
+        </div>
+
+        <div class="legend" aria-hidden="true">
+          <span><b class="s">★</b> star</span>
+          <span><b class="x">×</b> ruled out</span>
+          <span>tap a cell to change it</span>
+        </div>
+      </section>
+
+      <details class="rules">
+        <summary>How to play</summary>
+        <ul>
+          <li>Every row, column and colored region needs exactly the number of stars shown on its difficulty.</li>
+          <li>Stars can never touch another star — including diagonally.</li>
+          <li>Use <b>Mark</b> (or right-click) to put an × in cells you have ruled out.</li>
+          <li>The badge at the top reports whether the generated board has one verified solution. Hints are available on unique boards.</li>
+        </ul>
+      </details>
+
+      <footer>
+        Generated and solved in your browser ·
+        <a href="https://github.com/zenware/x">source</a> · MIT License
+      </footer>
+    </main>
+
+    <script src="./core.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
