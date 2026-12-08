@@ -308,6 +308,8 @@
     const timeBudgetMs = opts.timeBudgetMs || 2500;
     const rng = mulberry32(seed);
     const started = Date.now();
+    const accept = typeof opts.accept === "function" ? opts.accept : null;
+    const allowFallback = opts.allowFallback !== false;
     let fallback = null;
     let attempts = 0;
     let nodes = 0;
@@ -339,12 +341,15 @@
           regionSizes,
         },
       };
-      if (puzzle.unique) return puzzle;
-      if (!fallback) fallback = puzzle;
+      if (puzzle.unique) {
+        if (!accept || accept(puzzle)) return puzzle;
+        continue;
+      }
+      if (allowFallback && !fallback) fallback = puzzle;
       if (opts.onProgress) opts.onProgress({ attempts: attempts + 1, nodes });
     }
 
-    if (fallback) {
+    if (allowFallback && fallback) {
       fallback.stats.totalNodes = nodes;
       return fallback;
     }

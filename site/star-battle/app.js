@@ -3,13 +3,13 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const BUILD = "5";
+  const BUILD = "6";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
   const DIFFS = {
-    easy: { id: "easy", size: 6, stars: 1, label: "Easy" },
-    classic: { id: "classic", size: 8, stars: 1, label: "Classic" },
-    tough: { id: "tough", size: 10, stars: 2, label: "Tough" },
+    easy: { id: "easy", size: 6, stars: 1, label: "Easy", maxLevel: 1, maxAttempts: 10000, timeBudgetMs: 3000 },
+    classic: { id: "classic", size: 8, stars: 1, label: "Classic", maxLevel: 2, maxAttempts: 15000, timeBudgetMs: 6000 },
+    tough: { id: "tough", size: 10, stars: 2, label: "Tough", maxLevel: 3, maxAttempts: 30000, timeBudgetMs: 15000 },
   };
   const DEFAULT_DIFF = "tough";
   const DEFAULT_SETTINGS = { autoNeighbors: true, autoLines: false, haptics: true };
@@ -128,10 +128,14 @@
       els.verified.textContent = "Generating…";
       els.verified.className = "badge";
       els.verified.title = "";
+    } else if (puzzle.unique && puzzle.deduction) {
+      els.verified.textContent = "No-guess ✓";
+      els.verified.className = "badge ok";
+      els.verified.title = `Verified: one solution, solved without branching by the ${puzzle.deduction.pack.toUpperCase()} level-${puzzle.deduction.maxLevel} rule pack.`;
     } else if (puzzle.unique) {
       els.verified.textContent = "Unique ✓";
       els.verified.className = "badge ok";
-      els.verified.title = "Verified: this puzzle has exactly one valid solution.";
+      els.verified.title = "Verified: this puzzle has exactly one valid solution. Logic certification is unavailable for this saved puzzle.";
     } else {
       els.verified.textContent = "Multiple solutions";
       els.verified.className = "badge warn";
@@ -197,15 +201,25 @@
     if (!activeRequest || data.id !== activeRequest.id || data.id !== requestId) return;
     if (data.progress) {
       if (data.progress.attempts) {
-        els.loadingText.textContent = `Searching for a unique board… (${data.progress.attempts} layouts)`;
+        els.loadingText.textContent = `Searching for a logic-certified board… (${data.progress.attempts} layouts)`;
       }
       return;
     }
     const request = activeRequest;
     clearTimeout(request.timeout);
     activeRequest = null;
-    if (data.puzzle) applyPuzzle(data.puzzle, request.diff, null);
-    else generateOnMain(request.id, request.diff, request.options, data.error);
+    if (data.puzzle) {
+      applyPuzzle(data.puzzle, request.diff, null);
+    } else if (data.error) {
+      generateOnMain(request.id, request.diff, request.options, data.error);
+    } else {
+      setLoading(false);
+      els.status.textContent = "Could not certify a puzzle within the time budget. Try New puzzle.";
+      els.status.className = "bad";
+      els.verified.textContent = "Generation failed";
+      els.verified.className = "badge warn";
+      updateControls();
+    }
   }
 
   function onWorkerError(event) {
@@ -224,7 +238,8 @@
     if (id !== requestId) return;
     let puzzle = null;
     try {
-      puzzle = C.generatePuzzle(options);
+      const generator = window.StarBattleDeduction || C;
+      puzzle = generator.generatePuzzle(options);
     } catch (err) {
       console.error(err);
     }
@@ -250,8 +265,10 @@
       size: diff.size,
       stars: diff.stars,
       seed: C.randomSeed(),
-      maxAttempts: 6000,
-      timeBudgetMs: diff.stars > 1 ? 4000 : 2500,
+      maxAttempts: diff.maxAttempts,
+      timeBudgetMs: diff.timeBudgetMs,
+      maxLevel: diff.maxLevel,
+      allowFallback: false,
     };
     const w = getWorker();
     if (!w) {
@@ -264,7 +281,7 @@
       if (worker) worker.terminate();
       worker = null;
       generateOnMain(id, diff, options);
-    }, 18000);
+    }, diff.timeBudgetMs + 10000);
     activeRequest = { id, diff, options, timeout };
     w.postMessage({ id, options });
   }
@@ -289,6 +306,7 @@
       solution,
       unique: puzzle.unique !== false,
       seed: puzzle.seed == null ? 0 : puzzle.seed >>> 0,
+      deduction: puzzle.deduction || null,
     };
   }
 
@@ -1036,7 +1054,7 @@
 
   function save() {
     if (!state.puzzle) return;
-    const { size, stars, regions, solution, unique, seed } = state.puzzle;
+    const { size, stars, regions, solution, unique, seed, deduction } = state.puzzle;
     try {
       localStorage.setItem(
         STORAGE_KEY,
@@ -1049,6 +1067,7 @@
           solution: Array.from(solution),
           unique,
           seed,
+          deduction: deduction || null,
           marks: Array.from(state.marks),
           auto: Array.from(state.auto),
           paint: Array.from(state.paint),
@@ -1104,6 +1123,16 @@
           solution: Int16Array.from(data.solution),
           unique: data.unique !== false,
           seed: data.seed || 0,
+          deduction:
+            data.deduction && typeof data.deduction === "object"
+              ? {
+                  level: Number(data.deduction.level) || 0,
+                  cycles: Number(data.deduction.cycles) || 0,
+                  rules: data.deduction.rules || {},
+                  maxLevel: Number(data.deduction.maxLevel) || 0,
+                  pack: typeof data.deduction.pack === "string" ? data.deduction.pack : "",
+                }
+              : null,
         },
         marks,
         auto,

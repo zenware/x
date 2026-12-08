@@ -1,10 +1,11 @@
 /* Offline cache for Star Battle. Bump the version when shipping app changes. */
-const CACHE = "star-battle-v5";
+const CACHE = "star-battle-v6";
 const ASSETS = [
   "./",
   "./index.html",
   "./app.js",
   "./core.js",
+  "./deduction.js",
   "./worker.js",
   "./manifest.webmanifest",
   "./icon.svg",

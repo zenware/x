@@ -1,12 +1,13 @@
 /* Star Battle generation worker. Keeps the board responsive on phones. */
-importScripts("./core.js");
+importScripts("./core.js", "./deduction.js");
 
 self.onmessage = function (event) {
   const message = event.data || {};
   const id = message.id;
   const options = message.options || {};
   try {
-    const puzzle = self.StarBattleCore.generatePuzzle(
+    const generator = self.StarBattleDeduction || self.StarBattleCore;
+    const puzzle = generator.generatePuzzle(
       Object.assign({}, options, {
         onProgress: function (progress) {
           self.postMessage({ id: id, progress: progress });
