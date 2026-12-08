@@ -3,15 +3,32 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const BUILD = "7";
+  const BUILD = "8";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
-  const DIFFS = {
-    easy: { id: "easy", size: 6, stars: 1, label: "Easy", maxLevel: 1, maxAttempts: 10000, timeBudgetMs: 3000 },
-    classic: { id: "classic", size: 8, stars: 1, label: "Classic", maxLevel: 2, maxAttempts: 15000, timeBudgetMs: 6000 },
-    tough: { id: "tough", size: 10, stars: 2, label: "Tough", maxLevel: 3, maxAttempts: 30000, timeBudgetMs: 15000 },
+  const CONFIGS = {
+    "k1-easy": { id: "k1-easy", mode: 1, stars: 1, size: 6, difficulty: "easy", label: "Easy", maxLevel: 1, maxAttempts: 10000, timeBudgetMs: 3000 },
+    "k1-medium": { id: "k1-medium", mode: 1, stars: 1, size: 8, difficulty: "medium", label: "Medium", maxLevel: 2, maxAttempts: 15000, timeBudgetMs: 6000 },
+    "k1-hard": { id: "k1-hard", mode: 1, stars: 1, size: 10, difficulty: "hard", label: "Hard", maxLevel: 3, maxAttempts: 40000, timeBudgetMs: 10000 },
+    "k2-easy": { id: "k2-easy", mode: 2, stars: 2, size: 8, difficulty: "easy", label: "Easy", maxLevel: 3, maxAttempts: 15000, timeBudgetMs: 6000 },
+    "k2-medium": { id: "k2-medium", mode: 2, stars: 2, size: 9, difficulty: "medium", label: "Medium", maxLevel: 3, maxAttempts: 15000, timeBudgetMs: 6000 },
+    "k2-hard": { id: "k2-hard", mode: 2, stars: 2, size: 10, difficulty: "hard", label: "Hard", maxLevel: 3, maxAttempts: 40000, timeBudgetMs: 20000 },
   };
-  const DEFAULT_DIFF = "tough";
+  const DIFFICULTY_ORDER = ["easy", "medium", "hard"];
+  const DEFAULT_CONFIG = CONFIGS["k2-easy"];
+  const LEGACY_DIFFS = { easy: "k1-easy", classic: "k1-medium", tough: "k2-hard" };
+
+  function configFor(mode, difficulty) {
+    return CONFIGS[`k${mode}-${difficulty}`] || null;
+  }
+
+  function configsForMode(mode) {
+    return DIFFICULTY_ORDER.map((difficulty) => configFor(mode, difficulty)).filter(Boolean);
+  }
+
+  function describeConfig(config) {
+    return `${config.size}×${config.size} · ${config.stars}★ · ${config.label}`;
+  }
   const DEFAULT_SETTINGS = { autoNeighbors: true, autoLines: false, haptics: true };
   const MAX_HISTORY = 200;
   const PAINTS = [
@@ -36,6 +53,7 @@
     chipRows: $("chipRows"),
     chipCols: $("chipCols"),
     chipRegions: $("chipRegions"),
+    modeSelect: $("modeSelect"),
     difficultySelect: $("difficultySelect"),
     newPuzzle: $("newPuzzle"),
     undo: $("undo"),
@@ -56,7 +74,7 @@
   };
 
   const state = {
-    diff: DIFFS[DEFAULT_DIFF],
+    diff: DEFAULT_CONFIG,
     puzzle: null,
     marks: null,
     auto: null,
@@ -118,9 +136,21 @@
     }
   }
 
+  function syncDifficultyOptions(mode, selected) {
+    els.difficultySelect.innerHTML = "";
+    for (const config of configsForMode(mode)) {
+      const option = document.createElement("option");
+      option.value = config.difficulty;
+      option.textContent = `${config.label} · ${config.size}×${config.size}`;
+      els.difficultySelect.appendChild(option);
+    }
+    els.difficultySelect.value = selected;
+  }
+
   function setSelectedDiff(diff) {
     state.diff = diff;
-    els.difficultySelect.value = diff.id;
+    els.modeSelect.value = String(diff.mode);
+    syncDifficultyOptions(diff.mode, diff.difficulty);
   }
 
   function setVerified(puzzle) {
@@ -163,6 +193,7 @@
   function updateControls() {
     const hasPuzzle = !!state.puzzle;
     const disabled = state.loading || !hasPuzzle;
+    els.modeSelect.disabled = state.loading;
     els.difficultySelect.disabled = state.loading;
     els.newPuzzle.disabled = state.loading;
     els.undo.disabled = disabled || state.history.length === 0;
@@ -318,7 +349,7 @@
       els.status.className = "bad";
       return;
     }
-    setSelectedDiff(diff || DIFFS[DEFAULT_DIFF]);
+    setSelectedDiff(diff || DEFAULT_CONFIG);
     state.puzzle = puzzle;
     const total = puzzle.size * puzzle.size;
     state.marks = saved && saved.marks ? Uint8Array.from(saved.marks) : new Uint8Array(total);
@@ -1090,7 +1121,9 @@
     try {
       const data = JSON.parse(raw);
       if (data.v !== 1 && data.v !== 2) return null;
-      const diff = DIFFS[data.diff];
+      let diff = CONFIGS[data.diff];
+      if (!diff && LEGACY_DIFFS[data.diff]) diff = CONFIGS[LEGACY_DIFFS[data.diff]];
+      if (!diff) diff = Object.values(CONFIGS).find((config) => config.size === data.size && config.stars === data.stars);
       if (!diff) return null;
       if (data.size !== diff.size || data.stars !== diff.stars) return null;
       const total = diff.size * diff.size;
@@ -1168,10 +1201,17 @@
   }
 
   function bindEvents() {
+    els.modeSelect.addEventListener("change", () => {
+      if (state.loading) return;
+      const mode = Number(els.modeSelect.value);
+      const difficulty = state.diff ? state.diff.difficulty : "easy";
+      const diff = configFor(mode, difficulty) || configsForMode(mode)[0];
+      if (diff) startNewPuzzle(diff);
+    });
     els.difficultySelect.addEventListener("change", () => {
-      const diff = DIFFS[els.difficultySelect.value];
-      if (!diff || state.loading) return;
-      startNewPuzzle(diff);
+      if (state.loading || !state.diff) return;
+      const diff = configFor(state.diff.mode, els.difficultySelect.value);
+      if (diff) startNewPuzzle(diff);
     });
     els.newPuzzle.addEventListener("click", () => startNewPuzzle(state.diff));
     els.undo.addEventListener("click", undo);
@@ -1218,7 +1258,7 @@
     setTool("play");
     const saved = loadSaved();
     if (saved) applyPuzzle(saved.puzzle, saved.diff, saved);
-    else startNewPuzzle(DIFFS[DEFAULT_DIFF]);
+    else startNewPuzzle(DEFAULT_CONFIG);
     if (els.buildInfo) els.buildInfo.textContent = `Build ${BUILD}`;
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       const hadController = !!navigator.serviceWorker.controller;

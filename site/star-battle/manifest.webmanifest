@@ -1,7 +1,7 @@
 {
   "name": "Star Battle",
   "short_name": "Star Battle",
-  "description": "Two-not-touch Star Battle puzzles with a unique-solution generator, playable offline.",
+  "description": "Two-not-touch Star Battle puzzles with one- and two-star modes, deduction-only certification, and offline play.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

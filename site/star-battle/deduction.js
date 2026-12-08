@@ -444,11 +444,16 @@
     const board = createBoard(size, stars, regions);
     const state = initState(board);
     const rules = opts.rules || packFor(stars, opts.maxLevel);
+    const maxCycles = opts.maxCycles || 5000;
+    const deadline = opts.deadline || 0;
     let level = 0;
     let cycles = 0;
     const used = {};
 
     while (true) {
+      if (cycles > maxCycles || (deadline && (cycles & 63) === 0 && Date.now() > deadline)) {
+        return failure("timeout", level, cycles, used);
+      }
       const status = checkStatus(board, state);
       if (status === "invalid") return failure("invalid", level, cycles, used);
       if (status === "solved") {
@@ -475,7 +480,6 @@
       used[fired.name] = (used[fired.name] || 0) + 1;
       if (fired.level > level) level = fired.level;
       cycles++;
-      if (cycles > 100000) return failure("cycle-limit", level, cycles, used);
     }
   }
 
@@ -493,7 +497,11 @@
       Object.assign({}, opts, {
         allowFallback: false,
         accept(puzzle) {
-          const result = solve(puzzle.size, puzzle.stars, puzzle.regions, { rules });
+          const result = solve(puzzle.size, puzzle.stars, puzzle.regions, {
+            rules,
+            maxCycles: opts.maxCycles || 5000,
+            deadline: Date.now() + (opts.deductionTimeBudgetMs || 3000),
+          });
           if (!result.solved) return false;
           const expected = new Set(puzzle.solution);
           if (result.solution.length !== puzzle.solution.length) return false;

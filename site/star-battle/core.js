@@ -172,8 +172,12 @@
 
   // Exact count of valid layouts, capped at `limit`. Row combinations plus
   // column/region pigeonhole bounds keep 10x10 boards in the low milliseconds.
-  function countSolutions(size, stars, regions, limit) {
+  function countSolutions(size, stars, regions, limit, options) {
     const cap = limit || 2;
+    const opts = options || {};
+    const maxNodes = opts.maxNodes || Infinity;
+    const deadline = opts.deadline || 0;
+    let aborted = false;
     const combos = rowCombinations(size, stars);
     const colCount = new Uint8Array(size);
     const regCount = new Uint8Array(size);
@@ -195,6 +199,10 @@
 
     function rec(row, prev) {
       nodes++;
+      if (nodes > maxNodes || (deadline && (nodes & 255) === 0 && Date.now() > deadline)) {
+        aborted = true;
+        return true;
+      }
       if (row === size) {
         for (let c = 0; c < size; c++) if (colCount[c] !== stars) return false;
         for (let g = 0; g < size; g++) if (regCount[g] !== stars) return false;
@@ -261,7 +269,7 @@
     }
 
     rec(0, []);
-    return { count: solutions.length, nodes, solutions };
+    return { count: solutions.length, nodes, solutions, aborted };
   }
 
   function validateSolution(size, stars, regions, solution) {
@@ -321,9 +329,13 @@
       }
       const regions = generateRegions(size, stars, rng);
       if (!regions) continue;
-      const result = countSolutions(size, stars, regions, 2);
+      const candidateDeadline = Date.now() + (opts.candidateTimeBudgetMs || 5000);
+      const result = countSolutions(size, stars, regions, 2, {
+        maxNodes: opts.maxNodes || 2000000,
+        deadline: Math.min(started + timeBudgetMs, candidateDeadline),
+      });
       nodes += result.nodes;
-      if (!result.count) continue;
+      if (result.aborted || !result.count) continue;
       const solution = result.solutions[0];
       if (!validateSolution(size, stars, regions, solution)) continue;
       const regionSizes = new Array(size).fill(0);

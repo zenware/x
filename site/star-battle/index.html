@@ -175,6 +175,7 @@
         background-repeat: no-repeat;
       }
       select:disabled { opacity: 0.45; }
+      #modeSelect { flex: 0 0 5.2rem; }
       #newPuzzle { flex: 0 0 auto; font-size: 0.86rem; }
 
       .status-row {
@@ -565,12 +566,16 @@
 
       <section class="panel game-panel" aria-label="Puzzle board">
         <div class="puzzle-bar">
-          <select id="difficultySelect" aria-label="Difficulty">
-            <option value="easy">Easy · 6×6 · 1★</option>
-            <option value="classic">Classic · 8×8 · 1★</option>
-            <option value="tough">Tough · 10×10 · 2★</option>
+          <select id="modeSelect" aria-label="Stars per row, column and region">
+            <option value="1">1★</option>
+            <option value="2" selected>2★</option>
           </select>
-          <button type="button" id="newPuzzle" class="primary">New puzzle</button>
+          <select id="difficultySelect" aria-label="Difficulty">
+            <option value="easy">Easy · 8×8</option>
+            <option value="medium">Medium · 9×9</option>
+            <option value="hard">Hard · 10×10</option>
+          </select>
+          <button type="button" id="newPuzzle" class="primary" title="New puzzle">New</button>
         </div>
 
         <div class="status-row">
@@ -627,7 +632,8 @@
       <details class="rules">
         <summary>How to play</summary>
         <ul>
-          <li>Every row, column and colored region needs exactly the number of stars shown in the difficulty selector.</li>
+          <li>Every row, column and colored region needs exactly the number of stars shown in the mode selector.</li>
+          <li>Difficulty changes the board size and which deduction rules the generator requires.</li>
           <li>Stars can never touch another star — including diagonally.</li>
           <li>Tap a cell to cycle: empty → × → ★ → empty. No mode switching needed.</li>
           <li>Drag across cells to mark every empty cell you cross with ×. Dragging never places stars. The cell where a drag starts still follows the tap cycle, so you can double-tap to star it and keep dragging to mark the rest of the line with ×.</li>
