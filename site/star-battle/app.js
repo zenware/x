@@ -3,7 +3,7 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const BUILD = "6";
+  const BUILD = "7";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
   const DIFFS = {
@@ -131,7 +131,7 @@
     } else if (puzzle.unique && puzzle.deduction) {
       els.verified.textContent = "No-guess ✓";
       els.verified.className = "badge ok";
-      els.verified.title = `Verified: one solution, solved without branching by the ${puzzle.deduction.pack.toUpperCase()} level-${puzzle.deduction.maxLevel} rule pack.`;
+      els.verified.title = `Verified: one solution, solved without branching by ${puzzle.deduction.pack.toUpperCase()} rules (highest rule level used: ${puzzle.deduction.level}).`;
     } else if (puzzle.unique) {
       els.verified.textContent = "Unique ✓";
       els.verified.className = "badge ok";
