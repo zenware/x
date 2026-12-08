@@ -3,13 +3,24 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const STORAGE_KEY = "star-battle.v1";
+  const STORAGE_KEY = "star-battle.v2";
+  const SETTINGS_KEY = "star-battle.settings.v1";
   const DIFFS = {
     easy: { id: "easy", size: 6, stars: 1, label: "Easy" },
     classic: { id: "classic", size: 8, stars: 1, label: "Classic" },
     tough: { id: "tough", size: 10, stars: 2, label: "Tough" },
   };
   const DEFAULT_DIFF = "tough";
+  const DEFAULT_SETTINGS = { autoNeighbors: true, autoLines: false, haptics: true };
+  const MAX_HISTORY = 200;
+  const PAINTS = [
+    { value: 1, name: "Yellow", color: "#eab308" },
+    { value: 2, name: "Green", color: "#22c55e" },
+    { value: 3, name: "Blue", color: "#3b82f6" },
+    { value: 4, name: "Pink", color: "#ec4899" },
+    { value: 5, name: "Orange", color: "#f97316" },
+    { value: 6, name: "Purple", color: "#a855f7" },
+  ];
 
   const $ = (id) => document.getElementById(id);
   const els = {
@@ -24,22 +35,39 @@
     chipRows: $("chipRows"),
     chipCols: $("chipCols"),
     chipRegions: $("chipRegions"),
-    difficulty: $("difficulty"),
-    brush: $("brush"),
+    difficultySelect: $("difficultySelect"),
     newPuzzle: $("newPuzzle"),
     undo: $("undo"),
+    redo: $("redo"),
     hint: $("hint"),
     clear: $("clear"),
+    paintTool: $("paintTool"),
+    paintBar: $("paintBar"),
+    paintPalette: $("paintPalette"),
+    paintDone: $("paintDone"),
+    settingsBtn: $("settingsBtn"),
+    settingsDialog: $("settingsDialog"),
+    settingsClose: $("settingsClose"),
+    optAutoNeighbors: $("optAutoNeighbors"),
+    optAutoLines: $("optAutoLines"),
+    optHaptics: $("optHaptics"),
   };
 
   const state = {
     diff: DIFFS[DEFAULT_DIFF],
     puzzle: null,
     marks: null,
+    auto: null,
+    paint: null,
     history: [],
-    brush: C.STAR,
+    redo: [],
+    tool: "play",
+    paintColor: 1,
+    settings: Object.assign({}, DEFAULT_SETTINGS),
     loading: false,
     focusIndex: 0,
+    stroke: null,
+    lastPointerAt: 0,
   };
 
   let requestId = 0;
@@ -47,23 +75,49 @@
   let worker = null;
   let workerBroken = false;
 
-  function randomSeed() {
-    return C.randomSeed();
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return Object.assign({}, DEFAULT_SETTINGS);
+      const data = JSON.parse(raw);
+      return {
+        autoNeighbors: data.autoNeighbors !== false,
+        autoLines: data.autoLines === true,
+        haptics: data.haptics !== false,
+      };
+    } catch (err) {
+      return Object.assign({}, DEFAULT_SETTINGS);
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    } catch (err) {
+      /* Private mode / no storage. */
+    }
+  }
+
+  function syncSettingsUI() {
+    els.optAutoNeighbors.checked = state.settings.autoNeighbors;
+    els.optAutoLines.checked = state.settings.autoLines;
+    els.optHaptics.checked = state.settings.haptics;
+  }
+
+  function haptic(ms) {
+    if (!state.settings.haptics) return;
+    if (typeof navigator.vibrate === "function") {
+      try {
+        navigator.vibrate(ms || 8);
+      } catch (err) {
+        /* Ignore unsupported vibration. */
+      }
+    }
   }
 
   function setSelectedDiff(diff) {
     state.diff = diff;
-    for (const btn of els.difficulty.querySelectorAll("button")) {
-      btn.setAttribute("aria-pressed", String(btn.dataset.diff === diff.id));
-    }
-  }
-
-  function setBrush(brush) {
-    state.brush = brush;
-    for (const btn of els.brush.querySelectorAll("button")) {
-      btn.setAttribute("aria-pressed", String(Number(btn.dataset.brush === "star" ? C.STAR : C.MARK) === brush));
-    }
-    updateControls();
+    els.difficultySelect.value = diff.id;
   }
 
   function setVerified(puzzle) {
@@ -72,7 +126,7 @@
       els.verified.className = "badge";
       els.verified.title = "";
     } else if (puzzle.unique) {
-      els.verified.textContent = "Unique solution ✓";
+      els.verified.textContent = "Unique ✓";
       els.verified.className = "badge ok";
       els.verified.title = "Verified: this puzzle has exactly one valid solution.";
     } else {
@@ -87,6 +141,8 @@
     els.loading.hidden = !on;
     if (on) {
       const d = diff || state.diff;
+      finishStroke();
+      setTool("play");
       els.loadingText.textContent = `Building a ${d.label.toLowerCase()} board…`;
       els.status.textContent = `Generating a ${d.label.toLowerCase()} puzzle…`;
       els.status.className = "";
@@ -100,13 +156,21 @@
   function updateControls() {
     const hasPuzzle = !!state.puzzle;
     const disabled = state.loading || !hasPuzzle;
+    els.difficultySelect.disabled = state.loading;
     els.newPuzzle.disabled = state.loading;
-    for (const btn of els.difficulty.querySelectorAll("button")) btn.disabled = state.loading;
-    for (const btn of els.brush.querySelectorAll("button")) btn.disabled = disabled;
     els.undo.disabled = disabled || state.history.length === 0;
-    els.clear.disabled = disabled || !state.marks || !state.marks.some((m) => m !== C.EMPTY);
+    els.redo.disabled = disabled || state.redo.length === 0;
+    els.clear.disabled = disabled || !hasAnyMarks();
     els.hint.disabled = disabled || !state.puzzle.unique || !els.winBanner.hidden;
     els.hint.title = hasPuzzle && !state.puzzle.unique ? "Hints need a puzzle with a unique solution" : "";
+    els.paintTool.disabled = disabled;
+    for (const swatch of els.paintPalette.querySelectorAll("button")) swatch.disabled = disabled;
+  }
+
+  function hasAnyMarks() {
+    if (!state.marks) return false;
+    for (let i = 0; i < state.marks.length; i++) if (state.marks[i] !== C.EMPTY) return true;
+    return false;
   }
 
   function getWorker() {
@@ -130,18 +194,15 @@
     if (!activeRequest || data.id !== activeRequest.id || data.id !== requestId) return;
     if (data.progress) {
       if (data.progress.attempts) {
-        els.loadingText.textContent = `Searching for a unique board… (${data.progress.attempts} layouts tried)`;
+        els.loadingText.textContent = `Searching for a unique board… (${data.progress.attempts} layouts)`;
       }
       return;
     }
     const request = activeRequest;
     clearTimeout(request.timeout);
     activeRequest = null;
-    if (data.puzzle) {
-      applyPuzzle(data.puzzle, request.diff, null);
-    } else {
-      generateOnMain(request.id, request.diff, request.options, data.error);
-    }
+    if (data.puzzle) applyPuzzle(data.puzzle, request.diff, null);
+    else generateOnMain(request.id, request.diff, request.options, data.error);
   }
 
   function onWorkerError(event) {
@@ -156,7 +217,7 @@
     if (request.id === requestId) generateOnMain(request.id, request.diff, request.options, "Worker failed");
   }
 
-  function generateOnMain(id, diff, options, error) {
+  function generateOnMain(id, diff, options) {
     if (id !== requestId) return;
     let puzzle = null;
     try {
@@ -185,13 +246,13 @@
     const options = {
       size: diff.size,
       stars: diff.stars,
-      seed: randomSeed(),
+      seed: C.randomSeed(),
       maxAttempts: 6000,
       timeBudgetMs: diff.stars > 1 ? 4000 : 2500,
     };
     const w = getWorker();
     if (!w) {
-      setTimeout(() => generateOnMain(id, diff, options, "No worker"), 30);
+      setTimeout(() => generateOnMain(id, diff, options), 30);
       return;
     }
     const timeout = setTimeout(() => {
@@ -199,7 +260,7 @@
       activeRequest = null;
       if (worker) worker.terminate();
       worker = null;
-      generateOnMain(id, diff, options, "Worker timed out");
+      generateOnMain(id, diff, options);
     }, 18000);
     activeRequest = { id, diff, options, timeout };
     w.postMessage({ id, options });
@@ -225,11 +286,10 @@
       solution,
       unique: puzzle.unique !== false,
       seed: puzzle.seed == null ? 0 : puzzle.seed >>> 0,
-      stats: puzzle.stats || null,
     };
   }
 
-  function applyPuzzle(rawPuzzle, diff, savedMarks) {
+  function applyPuzzle(rawPuzzle, diff, saved) {
     const puzzle = normalizePuzzle(rawPuzzle);
     if (!puzzle) {
       setLoading(false);
@@ -240,10 +300,17 @@
     setSelectedDiff(diff || DIFFS[DEFAULT_DIFF]);
     state.puzzle = puzzle;
     const total = puzzle.size * puzzle.size;
-    state.marks = savedMarks ? Uint8Array.from(savedMarks) : new Uint8Array(total);
+    state.marks = saved && saved.marks ? Uint8Array.from(saved.marks) : new Uint8Array(total);
+    state.auto = saved && saved.auto ? Uint8Array.from(saved.auto) : new Uint8Array(total);
+    state.paint = saved && saved.paint ? Uint8Array.from(saved.paint) : new Uint8Array(total);
     if (state.marks.length !== total) state.marks = new Uint8Array(total);
+    if (state.auto.length !== total) state.auto = new Uint8Array(total);
+    if (state.paint.length !== total) state.paint = new Uint8Array(total);
     state.history = [];
+    state.redo = [];
     state.focusIndex = 0;
+    state.stroke = null;
+    setTool("play");
     setLoading(false);
     setVerified(puzzle);
     buildBoard();
@@ -263,14 +330,17 @@
 
   function buildBoard() {
     const { size, stars, regions } = state.puzzle;
-    const total = size * size;
     els.board.innerHTML = "";
     els.board.style.setProperty("--n", String(size));
+    els.board.dataset.size = String(size);
     els.rowCounts.innerHTML = "";
     els.rowCounts.style.setProperty("--n", String(size));
     els.colCounts.innerHTML = "";
     els.colCounts.style.setProperty("--n", String(size));
-    els.board.setAttribute("aria-label", `Star Battle ${size} by ${size}, ${stars} star${stars === 1 ? "" : "s"} per row, column and region`);
+    els.board.setAttribute(
+      "aria-label",
+      `Star Battle ${size} by ${size}, ${stars} star${stars === 1 ? "" : "s"} per row, column and region`
+    );
 
     for (let i = 0; i < size; i++) {
       const row = document.createElement("span");
@@ -323,17 +393,13 @@
           btn.appendChild(tag);
         }
 
-        btn.addEventListener("click", () => onCell(idx, false));
-        btn.addEventListener("contextmenu", (event) => {
-          event.preventDefault();
-          onCell(idx, true);
-        });
         btn.addEventListener("focus", () => setFocusIndex(idx));
         btn.addEventListener("keydown", (event) => onCellKeydown(event, idx));
         frag.appendChild(btn);
       }
     }
     els.board.appendChild(frag);
+    updateBoardMode();
   }
 
   function setFocusIndex(idx) {
@@ -366,45 +432,186 @@
     }
   }
 
-  function pushHistory(changes) {
-    if (!changes.length) return;
-    state.history.push(changes);
-    if (state.history.length > 400) state.history.shift();
+  function snapshot() {
+    return {
+      marks: state.marks.slice(),
+      auto: state.auto.slice(),
+      paint: state.paint.slice(),
+    };
   }
 
-  function onCell(idx, markMode) {
-    if (state.loading || !state.puzzle) return;
-    const brush = markMode ? C.MARK : state.brush;
+  function restore(snap) {
+    state.marks = snap.marks.slice();
+    state.auto = snap.auto.slice();
+    state.paint = snap.paint.slice();
+  }
+
+  function commitSnapshot(snap) {
+    state.history.push(snap);
+    if (state.history.length > MAX_HISTORY) state.history.shift();
+    state.redo.length = 0;
+  }
+
+  function applyAutoMarks() {
+    const { size, stars, regions } = state.puzzle;
+    const total = size * size;
+    const desired = new Uint8Array(total);
+    const rowCount = new Uint8Array(size);
+    const colCount = new Uint8Array(size);
+    const regCount = new Uint8Array(size);
+    const starsCells = [];
+
+    for (let i = 0; i < total; i++) {
+      if (state.marks[i] !== C.STAR) continue;
+      starsCells.push(i);
+      rowCount[Math.floor(i / size)]++;
+      colCount[i % size]++;
+      regCount[regions[i]]++;
+    }
+
+    if (state.settings.autoNeighbors) {
+      for (const cell of starsCells) {
+        const r = Math.floor(cell / size);
+        const c = cell % size;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (!dr && !dc) continue;
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+            const idx = nr * size + nc;
+            if (state.marks[idx] !== C.STAR) desired[idx] = 1;
+          }
+        }
+      }
+    }
+
+    if (state.settings.autoLines) {
+      for (let r = 0; r < size; r++) {
+        if (rowCount[r] !== stars) continue;
+        for (let c = 0; c < size; c++) {
+          const idx = r * size + c;
+          if (state.marks[idx] !== C.STAR) desired[idx] = 1;
+        }
+      }
+      for (let c = 0; c < size; c++) {
+        if (colCount[c] !== stars) continue;
+        for (let r = 0; r < size; r++) {
+          const idx = r * size + c;
+          if (state.marks[idx] !== C.STAR) desired[idx] = 1;
+        }
+      }
+      for (let g = 0; g < size; g++) {
+        if (regCount[g] !== stars) continue;
+        for (let idx = 0; idx < total; idx++) {
+          if (regions[idx] === g && state.marks[idx] !== C.STAR) desired[idx] = 1;
+        }
+      }
+    }
+
+    let changed = false;
+    for (let idx = 0; idx < total; idx++) {
+      if (state.marks[idx] === C.STAR) {
+        state.auto[idx] = 0;
+        continue;
+      }
+      if (desired[idx]) {
+        if (state.marks[idx] === C.EMPTY) {
+          state.marks[idx] = C.MARK;
+          state.auto[idx] = 1;
+          changed = true;
+        }
+      } else if (state.auto[idx]) {
+        if (state.marks[idx] === C.MARK) {
+          state.marks[idx] = C.EMPTY;
+          changed = true;
+        }
+        state.auto[idx] = 0;
+      }
+    }
+    return changed;
+  }
+
+  function cycleCell(idx) {
+    if (!state.puzzle) return;
     const current = state.marks[idx];
-    let next;
-    if (brush === C.STAR) next = current === C.STAR ? C.EMPTY : C.STAR;
-    else next = current === C.MARK ? C.EMPTY : C.MARK;
-    if (next === current) return;
-    pushHistory([{ idx, prev: current }]);
+    const next = current === C.EMPTY ? C.MARK : current === C.MARK ? C.STAR : C.EMPTY;
+    const snap = snapshot();
     state.marks[idx] = next;
+    state.auto[idx] = 0;
+    applyAutoMarks();
+    commitSnapshot(snap);
+    haptic();
     render();
     save();
   }
 
+  function paintValueFor(idx) {
+    if (state.paintColor === 0) return 0;
+    return state.paint[idx] === state.paintColor ? 0 : state.paintColor;
+  }
+
+  function paintAt(idx, value) {
+    if (state.paint[idx] === value) return;
+    state.paint[idx] = value;
+    if (state.stroke) state.stroke.changed = true;
+    paintCellVisual(idx);
+  }
+
+  function paintOne(idx) {
+    const value = paintValueFor(idx);
+    if (state.paint[idx] === value) return;
+    const snap = snapshot();
+    state.paint[idx] = value;
+    commitSnapshot(snap);
+    haptic();
+    render();
+    save();
+  }
+
+  function finishStroke() {
+    const stroke = state.stroke;
+    if (!stroke) return;
+    state.stroke = null;
+    if (stroke.changed) {
+      commitSnapshot(stroke.snapshot);
+      save();
+    }
+  }
+
   function undo() {
-    const batch = state.history.pop();
-    if (!batch) return;
-    for (const change of batch) state.marks[change.idx] = change.prev;
+    finishStroke();
+    if (!state.history.length) return;
+    state.redo.push(snapshot());
+    restore(state.history.pop());
+    render();
+    save();
+  }
+
+  function redo() {
+    finishStroke();
+    if (!state.redo.length) return;
+    state.history.push(snapshot());
+    if (state.history.length > MAX_HISTORY) state.history.shift();
+    restore(state.redo.pop());
     render();
     save();
   }
 
   function clearBoard() {
     if (!state.marks) return;
-    const changes = [];
+    const snap = snapshot();
+    let changed = false;
     for (let i = 0; i < state.marks.length; i++) {
       if (state.marks[i] !== C.EMPTY) {
-        changes.push({ idx: i, prev: state.marks[i] });
         state.marks[i] = C.EMPTY;
+        state.auto[i] = 0;
+        changed = true;
       }
     }
-    if (!changes.length) return;
-    pushHistory(changes);
+    if (!changed) return;
+    commitSnapshot(snap);
+    haptic(12);
     render();
     save();
   }
@@ -422,8 +629,12 @@
       }
     }
     if (wrong >= 0) {
-      pushHistory([{ idx: wrong, prev: state.marks[wrong] }]);
+      const snap = snapshot();
       state.marks[wrong] = C.MARK;
+      state.auto[wrong] = 0;
+      applyAutoMarks();
+      commitSnapshot(snap);
+      haptic();
       render();
       save();
       if (els.winBanner.hidden) {
@@ -451,8 +662,12 @@
       els.status.textContent = `Hint: all ${stars * size} solution stars are already placed.`;
       return;
     }
-    pushHistory([{ idx: pick, prev: state.marks[pick] }]);
+    const snap = snapshot();
     state.marks[pick] = C.STAR;
+    state.auto[pick] = 0;
+    applyAutoMarks();
+    commitSnapshot(snap);
+    haptic();
     render();
     save();
     if (els.winBanner.hidden) els.status.textContent = "Hint: one star revealed.";
@@ -532,8 +747,34 @@
       if (regCount[i] === stars) regsDone++;
     }
 
-    const win = !rowOver && !colOver && !regOver && !adjacency && rowsDone === size && colsDone === size && regsDone === size;
-    return { rowCount, colCount, regCount, bad, rowOver, colOver, regOver, adjacency, rowsDone, colsDone, regsDone, win };
+    const win =
+      !rowOver &&
+      !colOver &&
+      !regOver &&
+      !adjacency &&
+      rowsDone === size &&
+      colsDone === size &&
+      regsDone === size;
+    return {
+      rowCount,
+      colCount,
+      regCount,
+      bad,
+      rowOver,
+      colOver,
+      regOver,
+      adjacency,
+      rowsDone,
+      colsDone,
+      regsDone,
+      win,
+    };
+  }
+
+  function paintName(value) {
+    if (!value) return "";
+    const paint = PAINTS[value - 1];
+    return paint ? paint.name.toLowerCase() : "";
   }
 
   function cellLabel(idx) {
@@ -542,7 +783,22 @@
     const c = idx % size;
     const mark = state.marks[idx];
     const status = mark === C.STAR ? "star" : mark === C.MARK ? "ruled out" : "empty";
-    return `Row ${r + 1}, column ${c + 1}, region ${regionLabel(regions[idx])}, ${status}`;
+    const paint = paintName(state.paint[idx]);
+    return `Row ${r + 1}, column ${c + 1}, region ${regionLabel(regions[idx])}, ${status}${paint ? `, painted ${paint}` : ""}`;
+  }
+
+  function paintCellVisual(idx) {
+    const cell = els.board.children[idx];
+    if (!cell) return;
+    const value = state.paint[idx];
+    if (value) {
+      cell.dataset.paint = String(value);
+      cell.style.setProperty("--paint", PAINTS[value - 1].color);
+    } else {
+      delete cell.dataset.paint;
+      cell.style.removeProperty("--paint");
+    }
+    cell.setAttribute("aria-label", cellLabel(idx));
   }
 
   function render() {
@@ -556,8 +812,10 @@
       const glyph = cell.querySelector(".glyph");
       if (glyph) glyph.textContent = mark === C.STAR ? "★" : mark === C.MARK ? "×" : "";
       cell.dataset.mark = mark === C.STAR ? "star" : mark === C.MARK ? "x" : "";
+      if (mark === C.MARK && state.auto[idx]) cell.dataset.auto = "1";
+      else delete cell.dataset.auto;
       cell.classList.toggle("conflict", analysis.bad[idx] === 1);
-      cell.setAttribute("aria-label", cellLabel(idx));
+      paintCellVisual(idx);
     }
 
     for (let i = 0; i < size; i++) {
@@ -585,6 +843,9 @@
     } else if (analysis.adjacency) {
       els.status.textContent = "Two stars are touching — separate them.";
       els.status.className = "bad";
+    } else if (state.tool === "paint") {
+      els.status.textContent = "Paint mode — tap or drag to color cells. Paint never changes the solution.";
+      els.status.className = "";
     } else {
       els.status.textContent = `Place ${stars} star${stars === 1 ? "" : "s"} in every row, column, and region.`;
       els.status.className = "";
@@ -594,6 +855,137 @@
     updateControls();
   }
 
+  function updateBoardMode() {
+    els.board.classList.toggle("paint-mode", state.tool === "paint");
+  }
+
+  function syncPalette() {
+    for (const btn of els.paintPalette.querySelectorAll("button")) {
+      btn.setAttribute("aria-pressed", String(Number(btn.dataset.paint) === state.paintColor));
+    }
+  }
+
+  function setTool(tool) {
+    if (tool !== "paint" && state.stroke) finishStroke();
+    state.tool = tool;
+    els.paintBar.hidden = tool !== "paint";
+    els.paintTool.setAttribute("aria-pressed", String(tool === "paint"));
+    updateBoardMode();
+    syncPalette();
+    updateControls();
+  }
+
+  function buildPalette() {
+    const frag = document.createDocumentFragment();
+    for (const paint of PAINTS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "swatch";
+      btn.dataset.paint = String(paint.value);
+      btn.style.setProperty("--swatch", paint.color);
+      btn.setAttribute("aria-label", `${paint.name} paint`);
+      btn.title = `${paint.name} paint`;
+      btn.addEventListener("click", () => {
+        state.paintColor = paint.value;
+        syncPalette();
+        if (state.tool !== "paint") setTool("paint");
+        if (state.puzzle) render();
+      });
+      frag.appendChild(btn);
+    }
+    const eraser = document.createElement("button");
+    eraser.type = "button";
+    eraser.className = "swatch eraser";
+    eraser.dataset.paint = "0";
+    eraser.setAttribute("aria-label", "Erase paint");
+    eraser.title = "Erase paint";
+    eraser.textContent = "⌫";
+    eraser.addEventListener("click", () => {
+      state.paintColor = 0;
+      syncPalette();
+      if (state.tool !== "paint") setTool("paint");
+      if (state.puzzle) render();
+    });
+    frag.appendChild(eraser);
+    els.paintPalette.appendChild(frag);
+    syncPalette();
+  }
+
+  function onBoardPointerDown(event) {
+    if (event.isPrimary === false) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const cell = event.target.closest ? event.target.closest(".cell") : null;
+    if (!cell || !els.board.contains(cell)) return;
+    event.preventDefault();
+    state.lastPointerAt = performance.now();
+    if (state.stroke) finishStroke();
+    if (state.loading || !state.puzzle) return;
+    const idx = Number(cell.dataset.index);
+    cell.focus({ preventScroll: true });
+    if (state.tool === "paint") {
+      const value = paintValueFor(idx);
+      if (state.paint[idx] === value) return;
+      state.stroke = {
+        pointerId: event.pointerId,
+        value,
+        snapshot: snapshot(),
+        changed: false,
+        lastIdx: idx,
+      };
+      try {
+        els.board.setPointerCapture(event.pointerId);
+      } catch (err) {
+        /* Ignore. */
+      }
+      paintAt(idx, value);
+      haptic();
+    } else {
+      cycleCell(idx);
+    }
+  }
+
+  function onBoardPointerMove(event) {
+    const stroke = state.stroke;
+    if (!stroke || event.pointerId !== stroke.pointerId) return;
+    event.preventDefault();
+    const el = document.elementFromPoint(event.clientX, event.clientY);
+    const cell = el && el.closest ? el.closest(".cell") : null;
+    if (!cell) return;
+    const idx = Number(cell.dataset.index);
+    if (idx === stroke.lastIdx) return;
+    stroke.lastIdx = idx;
+    paintAt(idx, stroke.value);
+  }
+
+  function onBoardPointerEnd(event) {
+    if (!state.stroke) return;
+    if (event && event.pointerId !== state.stroke.pointerId) return;
+    const stroke = state.stroke;
+    state.stroke = null;
+    if (event) {
+      try {
+        els.board.releasePointerCapture(event.pointerId);
+      } catch (err) {
+        /* Ignore. */
+      }
+    }
+    if (stroke.changed) {
+      commitSnapshot(stroke.snapshot);
+      render();
+      save();
+    }
+  }
+
+  function onBoardKeyboardClick(event) {
+    if (event.detail !== 0) return;
+    if (performance.now() - state.lastPointerAt < 700) return;
+    const cell = event.target.closest ? event.target.closest(".cell") : null;
+    if (!cell) return;
+    const idx = Number(cell.dataset.index);
+    if (state.tool === "paint") paintOne(idx);
+    else cycleCell(idx);
+  }
+
   function save() {
     if (!state.puzzle) return;
     const { size, stars, regions, solution, unique, seed } = state.puzzle;
@@ -601,7 +993,7 @@
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          v: 1,
+          v: 2,
           diff: state.diff.id,
           size,
           stars,
@@ -610,6 +1002,8 @@
           unique,
           seed,
           marks: Array.from(state.marks),
+          auto: Array.from(state.auto),
+          paint: Array.from(state.paint),
         })
       );
     } catch (err) {
@@ -621,13 +1015,14 @@
     let raw;
     try {
       raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) raw = localStorage.getItem("star-battle.v1");
     } catch (err) {
       return null;
     }
     if (!raw) return null;
     try {
       const data = JSON.parse(raw);
-      if (data.v !== 1) return null;
+      if (data.v !== 1 && data.v !== 2) return null;
       const diff = DIFFS[data.diff];
       if (!diff) return null;
       if (data.size !== diff.size || data.stars !== diff.stars) return null;
@@ -641,9 +1036,19 @@
       if (!C.validateSolution(diff.size, diff.stars, regions, data.solution)) return null;
       const marks = Uint8Array.from(data.marks);
       for (const mark of marks) if (mark > 2) return null;
+      const auto = new Uint8Array(total);
+      if (data.v === 2 && Array.isArray(data.auto) && data.auto.length === total) {
+        for (let i = 0; i < total; i++) auto[i] = data.auto[i] ? 1 : 0;
+      }
+      const paint = new Uint8Array(total);
+      if (data.v === 2 && Array.isArray(data.paint) && data.paint.length === total) {
+        for (let i = 0; i < total; i++) {
+          const value = Number(data.paint[i]) || 0;
+          paint[i] = value >= 0 && value <= PAINTS.length ? value : 0;
+        }
+      }
       return {
         diff,
-        marks,
         puzzle: {
           size: diff.size,
           stars: diff.stars,
@@ -652,29 +1057,75 @@
           unique: data.unique !== false,
           seed: data.seed || 0,
         },
+        marks,
+        auto,
+        paint,
       };
     } catch (err) {
       return null;
     }
   }
 
+  function onSettingChange(key, value) {
+    state.settings[key] = value;
+    let changed = false;
+    if ((key === "autoNeighbors" || key === "autoLines") && state.puzzle && !state.loading) {
+      const snap = snapshot();
+      changed = applyAutoMarks();
+      if (changed) commitSnapshot(snap);
+    }
+    saveSettings();
+    if (changed) save();
+    if (state.puzzle && !state.loading) render();
+  }
+
+  function openSettings() {
+    syncSettingsUI();
+    if (typeof els.settingsDialog.showModal === "function") els.settingsDialog.showModal();
+    else els.settingsDialog.setAttribute("open", "");
+  }
+
+  function closeSettings() {
+    if (typeof els.settingsDialog.close === "function") els.settingsDialog.close();
+    else els.settingsDialog.removeAttribute("open");
+  }
+
   function bindEvents() {
-    els.difficulty.addEventListener("click", (event) => {
-      const btn = event.target.closest("button[data-diff]");
-      if (!btn || state.loading) return;
-      const diff = DIFFS[btn.dataset.diff];
-      if (!diff) return;
+    els.difficultySelect.addEventListener("change", () => {
+      const diff = DIFFS[els.difficultySelect.value];
+      if (!diff || state.loading) return;
       startNewPuzzle(diff);
-    });
-    els.brush.addEventListener("click", (event) => {
-      const btn = event.target.closest("button[data-brush]");
-      if (!btn) return;
-      setBrush(btn.dataset.brush === "star" ? C.STAR : C.MARK);
     });
     els.newPuzzle.addEventListener("click", () => startNewPuzzle(state.diff));
     els.undo.addEventListener("click", undo);
+    els.redo.addEventListener("click", redo);
     els.clear.addEventListener("click", clearBoard);
     els.hint.addEventListener("click", hint);
+    els.paintTool.addEventListener("click", () => {
+      if (state.tool === "paint") setTool("play");
+      else setTool("paint");
+      if (state.puzzle) render();
+    });
+    els.paintDone.addEventListener("click", () => {
+      setTool("play");
+      if (state.puzzle) render();
+    });
+    els.settingsBtn.addEventListener("click", openSettings);
+    els.settingsClose.addEventListener("click", closeSettings);
+    els.settingsDialog.addEventListener("click", (event) => {
+      if (event.target === els.settingsDialog) closeSettings();
+    });
+    els.optAutoNeighbors.addEventListener("change", () => onSettingChange("autoNeighbors", els.optAutoNeighbors.checked));
+    els.optAutoLines.addEventListener("change", () => onSettingChange("autoLines", els.optAutoLines.checked));
+    els.optHaptics.addEventListener("change", () => onSettingChange("haptics", els.optHaptics.checked));
+
+    els.board.addEventListener("pointerdown", onBoardPointerDown);
+    els.board.addEventListener("pointermove", onBoardPointerMove);
+    els.board.addEventListener("pointerup", onBoardPointerEnd);
+    els.board.addEventListener("pointercancel", onBoardPointerEnd);
+    els.board.addEventListener("click", onBoardKeyboardClick);
+    els.board.addEventListener("contextmenu", (event) => event.preventDefault());
+
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") save();
     });
@@ -682,14 +1133,14 @@
   }
 
   function init() {
+    state.settings = loadSettings();
+    buildPalette();
+    syncSettingsUI();
     bindEvents();
-    setBrush(C.STAR);
+    setTool("play");
     const saved = loadSaved();
-    if (saved) {
-      applyPuzzle(saved.puzzle, saved.diff, saved.marks);
-    } else {
-      startNewPuzzle(DIFFS[DEFAULT_DIFF]);
-    }
+    if (saved) applyPuzzle(saved.puzzle, saved.diff, saved);
+    else startNewPuzzle(DIFFS[DEFAULT_DIFF]);
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }

@@ -23,7 +23,7 @@
         --bad: #f87171;
         --star: #fbbf24;
         --edge: rgba(231, 234, 240, 0.58);
-        --reg-alpha: 0.20;
+        --reg-alpha: 0.2;
         --gridline: rgba(231, 234, 240, 0.09);
         --shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
       }
@@ -52,7 +52,7 @@
         font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
         background: var(--bg);
         color: var(--fg);
-        line-height: 1.5;
+        line-height: 1.45;
         min-height: 100svh;
         padding-bottom: env(safe-area-inset-bottom);
       }
@@ -60,158 +60,165 @@
         width: 100%;
         max-width: 760px;
         margin: 0 auto;
-        padding: 1.2rem 1rem 3rem;
+        padding: max(0.7rem, env(safe-area-inset-top)) 0.8rem 2.5rem;
       }
       a { color: var(--accent); text-decoration: none; }
       a:hover { text-decoration: underline; }
-      .crumb { font-size: 0.82rem; color: var(--muted); }
-      .crumb:hover { color: var(--accent); }
 
-      .page-head {
+      .topbar {
         display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 0.75rem;
-        margin: 0.4rem 0 0.9rem;
+        align-items: center;
+        gap: 0.45rem;
+        margin: 0 0 0.55rem;
+      }
+      .topbar .back {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        border-radius: 8px;
+        color: var(--muted);
+        font-size: 1.2rem;
+      }
+      .topbar .back:hover { background: var(--card); color: var(--fg); }
+      .title-wrap {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.55rem;
+        flex: 1;
+        min-width: 0;
       }
       h1 {
         margin: 0;
-        font-size: 1.85rem;
+        font-size: 1.42rem;
         letter-spacing: -0.035em;
-        line-height: 1.1;
-      }
-      .lead {
-        margin: 0.32rem 0 0;
-        color: var(--muted);
-        font-size: 0.92rem;
-        max-width: 54ch;
+        line-height: 1.15;
+        white-space: nowrap;
       }
       .badge {
-        flex: 0 0 auto;
-        margin-top: 0.35rem;
-        padding: 0.2rem 0.55rem;
+        padding: 0.13rem 0.48rem;
         border: 1px solid var(--border);
         border-radius: 999px;
         color: var(--muted);
-        font-size: 0.72rem;
+        font-size: 0.64rem;
         white-space: nowrap;
       }
       .badge.ok { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
       .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 
+      .icon-btn {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.5rem;
+        height: 2.5rem;
+        padding: 0;
+        border-radius: 9px;
+        font-size: 1.15rem;
+      }
+
       .panel {
         background: var(--card);
         border: 1px solid var(--border);
         border-radius: 12px;
-        padding: 0.75rem;
-        margin-bottom: 0.75rem;
+        padding: 0.62rem 0.7rem;
+        margin-bottom: 0.7rem;
       }
-      .controls {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 0.55rem;
-      }
-      .seg {
-        display: flex;
-        gap: 0.3rem;
-        flex-wrap: wrap;
-      }
+      .game-panel { padding: 0.58rem 0.62rem 0.68rem; }
+
       button {
         font: inherit;
         border: 1px solid var(--border);
         background: var(--bg);
         color: var(--fg);
         border-radius: 8px;
-        padding: 0.48rem 0.7rem;
+        padding: 0.44rem 0.65rem;
         cursor: pointer;
         min-height: 2.4rem;
         touch-action: manipulation;
         -webkit-tap-highlight-color: transparent;
       }
       button:hover:not(:disabled) { border-color: var(--accent); }
-      button:disabled { opacity: 0.45; cursor: default; }
+      button:disabled { opacity: 0.4; cursor: default; }
       button.primary {
         background: var(--accent);
         border-color: var(--accent);
         color: #ffffff;
         font-weight: 600;
       }
-      .seg button {
-        min-width: 4.9rem;
-        padding: 0.42rem 0.6rem;
-        line-height: 1.08;
-        text-align: center;
-      }
-      .seg button span {
-        display: block;
-        font-size: 0.68rem;
-        opacity: 0.72;
-        font-weight: 400;
-        margin-top: 0.08rem;
-      }
-      .seg button[aria-pressed="true"] {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #ffffff;
-      }
-      .seg button[aria-pressed="true"] span { opacity: 0.9; }
 
-      .game-panel { padding: 0.7rem; }
+      .puzzle-bar {
+        display: flex;
+        align-items: stretch;
+        gap: 0.42rem;
+        margin-bottom: 0.48rem;
+      }
+      select {
+        flex: 1;
+        min-width: 0;
+        min-height: 2.45rem;
+        padding: 0.4rem 2rem 0.4rem 0.65rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--fg);
+        font: inherit;
+        font-size: 0.88rem;
+        appearance: none;
+        background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+        background-position: calc(100% - 1.05rem) 50%, calc(100% - 0.7rem) 50%;
+        background-size: 0.35rem 0.35rem, 0.35rem 0.35rem;
+        background-repeat: no-repeat;
+      }
+      select:disabled { opacity: 0.45; }
+      #newPuzzle { flex: 0 0 auto; font-size: 0.86rem; }
+
       .status-row {
         display: flex;
         align-items: flex-start;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 0.35rem 0.6rem;
-        margin-bottom: 0.55rem;
-        min-height: 1.5rem;
+        gap: 0.28rem 0.55rem;
+        margin-bottom: 0.42rem;
+        min-height: 1.35rem;
       }
       #status {
-        flex: 1 1 14rem;
+        flex: 1 1 13rem;
         min-width: 0;
         margin: 0;
-        font-size: 0.88rem;
+        font-size: 0.8rem;
         color: var(--muted);
         line-height: 1.35;
       }
-      #status.good { color: var(--good); }
+      #status.good { color: var(--good); font-weight: 600; }
       #status.bad { color: var(--bad); }
       .chips {
         display: flex;
-        gap: 0.3rem;
+        gap: 0.26rem;
         flex: 0 0 auto;
         flex-wrap: wrap;
         justify-content: flex-end;
       }
       .chip {
         display: inline-block;
-        padding: 0.1rem 0.42rem;
+        padding: 0.08rem 0.38rem;
         border-radius: 999px;
         border: 1px solid var(--border);
         color: var(--muted);
-        font-size: 0.67rem;
+        font-size: 0.61rem;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
       .chip.done { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, var(--border)); }
       .chip.over { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
 
-      .toolbar {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 0.35rem;
-        margin-bottom: 0.65rem;
-      }
-      .toolbar .seg { margin-right: auto; }
-      .toolbar .seg button { min-width: 4.4rem; min-height: 2.15rem; padding: 0.3rem 0.55rem; }
-      .toolbar .btn { min-height: 2.15rem; padding: 0.3rem 0.58rem; font-size: 0.85rem; }
-
       .board-shell {
-        --count-size: 1.45rem;
-        width: min(100%, 58vh, 540px);
+        --count-size: 1.35rem;
+        width: min(100%, 62vh, 560px);
         aspect-ratio: 1;
         display: grid;
         grid-template-columns: minmax(0, 1fr) var(--count-size);
@@ -235,8 +242,16 @@
         overflow: hidden;
         background: var(--bg);
         box-shadow: var(--shadow);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
       }
       .board.solved { border-color: var(--good); }
+      .board[data-size="6"] { --glyph-size: clamp(1.2rem, 8vw, 2.4rem); }
+      .board[data-size="8"] { --glyph-size: clamp(1.1rem, 6.5vw, 2.1rem); }
+      .board[data-size="10"] { --glyph-size: clamp(1rem, 5.5vw, 2rem); }
+      .board.paint-mode .cell { cursor: crosshair; }
       .cell {
         position: relative;
         min-width: 0;
@@ -245,21 +260,23 @@
         margin: 0;
         border: 0 solid var(--edge);
         border-radius: 0;
-        background: hsl(var(--hue, 210) 62% 52% / var(--reg-alpha));
+        background-color: hsl(var(--hue, 210) 62% 52% / var(--reg-alpha));
         color: var(--fg);
-        font-size: clamp(1rem, 5.5vw, 2rem);
+        font-size: var(--glyph-size, clamp(1rem, 5.5vw, 2rem));
         line-height: 1;
         display: flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        touch-action: manipulation;
+        touch-action: none;
         -webkit-tap-highlight-color: transparent;
         box-shadow: inset 0 0 0 1px var(--gridline);
         user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
       }
-      .cell:hover { filter: brightness(1.08); }
-      .cell:active { transform: scale(0.96); }
+      .cell:hover { filter: brightness(1.06); }
+      .cell:focus { outline: none; }
       .cell:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: -2px;
@@ -275,15 +292,23 @@
       .cell[data-mark="star"] .glyph {
         color: var(--star);
         font-size: 1.08em;
-        text-shadow: 0 0 14px color-mix(in srgb, var(--star) 55%, transparent);
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 14px color-mix(in srgb, var(--star) 55%, transparent);
       }
       .cell[data-mark="x"] .glyph {
         color: var(--muted);
         font-size: 0.9em;
-        opacity: 0.75;
+        opacity: 0.72;
+      }
+      .cell[data-auto="1"][data-mark="x"] .glyph { opacity: 0.44; }
+      .cell[data-paint] {
+        background-image: linear-gradient(
+          color-mix(in srgb, var(--paint) 52%, transparent),
+          color-mix(in srgb, var(--paint) 52%, transparent)
+        );
       }
       .cell.conflict {
-        background: color-mix(in srgb, var(--bad) 24%, hsl(var(--hue, 210) 58% 52% / var(--reg-alpha)));
+        background-color: color-mix(in srgb, var(--bad) 24%, hsl(var(--hue, 210) 58% 52% / var(--reg-alpha)));
+        background-image: none;
         box-shadow: inset 0 0 0 2px var(--bad);
       }
       .cell.conflict .glyph { color: var(--bad); text-shadow: none; }
@@ -314,13 +339,86 @@
       .corner { grid-area: 2 / 2; }
       .count {
         text-align: center;
-        font-size: 0.6rem;
+        font-size: 0.56rem;
         color: var(--muted);
         font-variant-numeric: tabular-nums;
         line-height: 1;
       }
       .count.done { color: var(--good); font-weight: 700; }
       .count.over { color: var(--bad); font-weight: 700; }
+
+      .cycle-hint {
+        margin: 0.38rem 0 0.5rem;
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.68rem;
+        line-height: 1.35;
+      }
+      .cycle-hint b { color: var(--fg); font-weight: 600; }
+
+      .dock {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 0.3rem;
+      }
+      .dock button {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.08rem;
+        min-width: 0;
+        min-height: 2.7rem;
+        padding: 0.3rem 0.1rem;
+        border-radius: 8px;
+      }
+      .dock .icon { font-size: 1.03rem; line-height: 1; }
+      .dock .label { font-size: 0.66rem; line-height: 1; white-space: nowrap; }
+      .dock button[aria-pressed="true"] {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+
+      .paint-bar {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        margin-top: 0.45rem;
+        padding-top: 0.45rem;
+        border-top: 1px solid var(--border);
+      }
+      .paint-bar[hidden] { display: none; }
+      .palette {
+        display: flex;
+        gap: 0.32rem;
+        flex-wrap: wrap;
+        flex: 1;
+        align-items: center;
+      }
+      .swatch {
+        width: 2rem;
+        height: 2rem;
+        min-height: 0;
+        padding: 0;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        background: var(--swatch, var(--bg));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent);
+      }
+      .swatch[aria-pressed="true"] {
+        border-color: var(--fg);
+        transform: scale(1.08);
+      }
+      .swatch.eraser {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        color: var(--muted);
+        font-size: 1rem;
+      }
+      .paint-bar .done { font-size: 0.76rem; padding: 0.3rem 0.55rem; min-height: 2rem; }
 
       .loading {
         position: absolute;
@@ -336,7 +434,7 @@
         z-index: 5;
       }
       .loading[hidden] { display: none; }
-      .loading p { margin: 0; color: var(--muted); font-size: 0.82rem; text-align: center; }
+      .loading p { margin: 0; color: var(--muted); font-size: 0.8rem; text-align: center; }
       .spinner {
         width: 2rem;
         height: 2rem;
@@ -348,7 +446,6 @@
       @keyframes spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) {
         .spinner { animation-duration: 2.5s; }
-        .cell:active { transform: none; }
       }
 
       .win {
@@ -356,35 +453,21 @@
         left: 50%;
         top: 50%;
         transform: translate(-50%, -50%);
-        padding: 0.6rem 1rem;
+        padding: 0.55rem 0.95rem;
         border-radius: 10px;
         border: 1px solid var(--good);
         background: color-mix(in srgb, var(--card) 92%, transparent);
         color: var(--good);
         font-weight: 700;
-        font-size: 1.05rem;
+        font-size: 1.02rem;
         box-shadow: var(--shadow);
         pointer-events: none;
         z-index: 4;
       }
       .win[hidden] { display: none; }
 
-      .legend {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 1rem;
-        flex-wrap: wrap;
-        margin-top: 0.55rem;
-        color: var(--muted);
-        font-size: 0.74rem;
-      }
-      .legend span { display: inline-flex; align-items: center; gap: 0.28rem; }
-      .legend .s { color: var(--star); font-size: 0.95rem; }
-      .legend .x { font-size: 0.9rem; }
-
       details.rules {
-        margin-top: 0.8rem;
+        margin-top: 0.7rem;
         border: 1px solid var(--border);
         border-radius: 10px;
         background: var(--card);
@@ -393,75 +476,103 @@
       details.rules summary {
         cursor: pointer;
         font-weight: 600;
-        font-size: 0.88rem;
+        font-size: 0.85rem;
         color: var(--fg);
       }
       details.rules p, details.rules ul {
         color: var(--muted);
-        font-size: 0.86rem;
+        font-size: 0.84rem;
       }
-      details.rules ul { padding-left: 1.15rem; margin: 0.45rem 0 0; }
-      details.rules li { margin: 0.28rem 0; }
+      details.rules ul { padding-left: 1.15rem; margin: 0.4rem 0 0; }
+      details.rules li { margin: 0.25rem 0; }
+
+      dialog.settings-dialog {
+        width: min(92vw, 420px);
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--card);
+        color: var(--fg);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      }
+      dialog.settings-dialog::backdrop {
+        background: rgba(0, 0, 0, 0.52);
+        backdrop-filter: blur(2px);
+      }
+      .settings-form { padding: 0.9rem; }
+      .settings-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.35rem;
+      }
+      .settings-head h2 { margin: 0; font-size: 1.05rem; }
+      .settings-form .close { width: 2.2rem; height: 2.2rem; min-height: 0; padding: 0; font-size: 1rem; }
+      .setting {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.65rem;
+        padding: 0.62rem 0;
+        border-top: 1px solid var(--border);
+        cursor: pointer;
+      }
+      .setting:first-of-type { border-top: 0; }
+      .setting input {
+        flex: 0 0 auto;
+        width: 1.2rem;
+        height: 1.2rem;
+        margin: 0.12rem 0 0;
+        accent-color: var(--accent);
+      }
+      .setting strong { display: block; font-size: 0.88rem; font-weight: 600; }
+      .setting small { display: block; color: var(--muted); font-size: 0.76rem; line-height: 1.3; margin-top: 0.1rem; }
+      .settings-form .done { width: 100%; margin-top: 0.55rem; }
 
       footer {
-        margin-top: 2rem;
-        padding-top: 0.9rem;
+        margin-top: 1.8rem;
+        padding-top: 0.85rem;
         border-top: 1px solid var(--border);
-        font-size: 0.78rem;
+        font-size: 0.75rem;
         color: var(--muted);
         text-align: center;
       }
 
       @media (max-width: 520px) {
-        main { padding: 0.85rem 0.65rem 2.4rem; }
-        h1 { font-size: 1.6rem; }
-        .lead { font-size: 0.85rem; }
-        .badge { font-size: 0.65rem; margin-top: 0.5rem; }
-        .panel { padding: 0.62rem; }
-        .game-panel { padding: 0.58rem 0.4rem; }
-        .seg button { min-width: 4.3rem; font-size: 0.84rem; }
-        .toolbar .seg button { min-width: 4rem; }
-        .board-shell { --count-size: 1.3rem; }
-        .count { font-size: 0.55rem; }
+        main { padding-left: 0.55rem; padding-right: 0.55rem; }
+        .game-panel { padding: 0.52rem 0.42rem 0.58rem; }
+        .board-shell { --count-size: 1.22rem; width: min(100%, 64vh, 560px); }
+        .count { font-size: 0.52rem; }
+        #newPuzzle { padding-left: 0.55rem; padding-right: 0.55rem; }
+        h1 { font-size: 1.32rem; }
       }
-      @media (max-width: 380px) {
-        .controls { align-items: stretch; }
-        .seg { width: 100%; }
-        .seg button { flex: 1; min-width: 0; }
-        #newPuzzle { width: 100%; }
+      @media (max-width: 360px) {
+        .dock .label { font-size: 0.6rem; }
+        .chip { font-size: 0.57rem; }
       }
     </style>
   </head>
   <body>
     <main>
-      <a class="crumb" href="../">← zenware/x</a>
-      <header class="page-head">
-        <div>
+      <div class="topbar">
+        <a class="back" href="../" aria-label="Back to zenware/x">←</a>
+        <div class="title-wrap">
           <h1>Star Battle</h1>
-          <p class="lead">
-            Place the required stars in every row, column, and colored region.
-            No two stars may touch — not even diagonally.
-          </p>
+          <span id="verified" class="badge">Generating…</span>
         </div>
-        <span id="verified" class="badge">Generating…</span>
-      </header>
+        <button type="button" id="settingsBtn" class="icon-btn" aria-label="Settings" title="Settings">⚙</button>
+      </div>
 
-      <section class="panel controls" aria-label="Puzzle options">
-        <div id="difficulty" class="seg" role="group" aria-label="Difficulty">
-          <button type="button" data-diff="easy" aria-pressed="false">
-            Easy<span>6×6 · 1★</span>
-          </button>
-          <button type="button" data-diff="classic" aria-pressed="false">
-            Classic<span>8×8 · 1★</span>
-          </button>
-          <button type="button" data-diff="tough" aria-pressed="true">
-            Tough<span>10×10 · 2★</span>
-          </button>
+      <section class="panel game-panel" aria-label="Puzzle board">
+        <div class="puzzle-bar">
+          <select id="difficultySelect" aria-label="Difficulty">
+            <option value="easy">Easy · 6×6 · 1★</option>
+            <option value="classic">Classic · 8×8 · 1★</option>
+            <option value="tough">Tough · 10×10 · 2★</option>
+          </select>
+          <button type="button" id="newPuzzle" class="primary">New puzzle</button>
         </div>
-        <button type="button" id="newPuzzle" class="primary">New puzzle</button>
-      </section>
 
-      <section class="game-panel panel" aria-label="Puzzle board">
         <div class="status-row">
           <p id="status" aria-live="polite">Generating a puzzle…</p>
           <div class="chips" aria-hidden="true">
@@ -469,16 +580,6 @@
             <span id="chipCols" class="chip">Cols</span>
             <span id="chipRegions" class="chip">Regions</span>
           </div>
-        </div>
-
-        <div class="toolbar">
-          <div id="brush" class="seg" role="group" aria-label="Tap action">
-            <button type="button" data-brush="star" aria-pressed="true">★ Star</button>
-            <button type="button" data-brush="mark" aria-pressed="false">× Mark</button>
-          </div>
-          <button type="button" id="undo" class="btn">Undo</button>
-          <button type="button" id="hint" class="btn">Hint</button>
-          <button type="button" id="clear" class="btn">Clear</button>
         </div>
 
         <div class="board-shell">
@@ -495,19 +596,43 @@
           <div class="corner" aria-hidden="true"></div>
         </div>
 
-        <div class="legend" aria-hidden="true">
-          <span><b class="s">★</b> star</span>
-          <span><b class="x">×</b> ruled out</span>
-          <span>tap a cell to change it</span>
+        <p id="cycleHint" class="cycle-hint">
+          Tap empty → <b>×</b> · tap <b>×</b> → <b>★</b> · tap <b>★</b> → clear
+        </p>
+
+        <div class="dock" role="group" aria-label="Tools">
+          <button type="button" id="undo" class="btn">
+            <span class="icon" aria-hidden="true">↶</span><span class="label">Undo</span>
+          </button>
+          <button type="button" id="redo" class="btn">
+            <span class="icon" aria-hidden="true">↷</span><span class="label">Redo</span>
+          </button>
+          <button type="button" id="hint" class="btn">
+            <span class="icon" aria-hidden="true">✦</span><span class="label">Hint</span>
+          </button>
+          <button type="button" id="clear" class="btn" title="Clear stars and × marks (paint stays)">
+            <span class="icon" aria-hidden="true">⌫</span><span class="label">Clear</span>
+          </button>
+          <button type="button" id="paintTool" class="btn" aria-pressed="false" title="Paint cells to help you see patterns">
+            <span class="icon" aria-hidden="true">◨</span><span class="label">Paint</span>
+          </button>
+        </div>
+
+        <div id="paintBar" class="paint-bar" hidden>
+          <div id="paintPalette" class="palette" role="group" aria-label="Paint colors"></div>
+          <button type="button" id="paintDone" class="done">Done</button>
         </div>
       </section>
 
       <details class="rules">
         <summary>How to play</summary>
         <ul>
-          <li>Every row, column and colored region needs exactly the number of stars shown on its difficulty.</li>
+          <li>Every row, column and colored region needs exactly the number of stars shown in the difficulty selector.</li>
           <li>Stars can never touch another star — including diagonally.</li>
-          <li>Use <b>Mark</b> (or right-click) to put an × in cells you have ruled out.</li>
+          <li>Tap a cell to cycle: empty → × → ★ → empty. No mode switching needed.</li>
+          <li>Use <b>Paint</b> to shade cells in colors like yellow or green while you work out a line. Paint is just a visual aid and never affects the solution.</li>
+          <li><b>Clear</b> removes stars and × marks. Painted colors stay until you erase them with the paint eraser.</li>
+          <li>Settings let you automatically place × marks around stars and in finished rows, columns and regions.</li>
           <li>The badge at the top reports whether the generated board has one verified solution. Hints are available on unique boards.</li>
         </ul>
       </details>
@@ -517,6 +642,37 @@
         <a href="https://github.com/zenware/x">source</a> · MIT License
       </footer>
     </main>
+
+    <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
+      <form method="dialog" class="settings-form">
+        <div class="settings-head">
+          <h2 id="settingsTitle">Settings</h2>
+          <button type="button" class="close" id="settingsClose" aria-label="Close settings">×</button>
+        </div>
+        <label class="setting">
+          <input type="checkbox" id="optAutoNeighbors" />
+          <span>
+            <strong>Auto × around stars</strong>
+            <small>Mark every cell touching a newly placed star.</small>
+          </span>
+        </label>
+        <label class="setting">
+          <input type="checkbox" id="optAutoLines" />
+          <span>
+            <strong>Auto × finished lines</strong>
+            <small>When a row, column or region has all its stars, mark the rest.</small>
+          </span>
+        </label>
+        <label class="setting">
+          <input type="checkbox" id="optHaptics" />
+          <span>
+            <strong>Vibration feedback</strong>
+            <small>Use a short vibration on supported phones.</small>
+          </span>
+        </label>
+        <button type="submit" class="primary done">Done</button>
+      </form>
+    </dialog>
 
     <script src="./core.js"></script>
     <script src="./app.js"></script>

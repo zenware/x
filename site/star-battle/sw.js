@@ -1,5 +1,5 @@
 /* Offline cache for Star Battle. Bump the version when shipping app changes. */
-const CACHE = "star-battle-v1";
+const CACHE = "star-battle-v2";
 const ASSETS = [
   "./",
   "./index.html",
