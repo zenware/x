@@ -552,12 +552,6 @@
     save();
   }
 
-  function applyMarkStrokeCell(idx, stroke) {
-    setMark(idx, stroke.to);
-    stroke.changed = true;
-    render();
-  }
-
   function processStrokePoint(clientX, clientY, stroke) {
     const el = document.elementFromPoint(clientX, clientY);
     const cell = el && el.closest ? el.closest(".cell") : null;
@@ -567,9 +561,12 @@
       paintAt(idx, stroke.value);
       return;
     }
-    if (stroke.snapshot.marks[idx] !== stroke.from) return;
-    if (state.marks[idx] !== stroke.from) return;
-    applyMarkStrokeCell(idx, stroke);
+    if (idx === stroke.startIdx) return;
+    if (state.marks[idx] !== C.EMPTY) return;
+    state.marks[idx] = C.MARK;
+    state.auto[idx] = 0;
+    stroke.changed = true;
+    render();
   }
 
   function paintValueFor(idx) {
@@ -968,12 +965,10 @@
       paintAt(idx, value);
       haptic();
     } else {
-      const from = state.marks[idx];
       state.stroke = {
         kind: "mark",
         pointerId: event.pointerId,
-        from,
-        to: nextMark(from),
+        startIdx: idx,
         snapshot: snapshot(),
         changed: false,
         lastX: event.clientX,
@@ -984,7 +979,9 @@
       } catch (err) {
         /* Ignore. */
       }
-      applyMarkStrokeCell(idx, state.stroke);
+      setMark(idx, nextMark(state.marks[idx]));
+      state.stroke.changed = true;
+      render();
       haptic();
     }
   }
