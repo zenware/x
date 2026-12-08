@@ -532,18 +532,44 @@
     return changed;
   }
 
-  function cycleCell(idx) {
-    if (!state.puzzle) return;
-    const current = state.marks[idx];
-    const next = current === C.EMPTY ? C.MARK : current === C.MARK ? C.STAR : C.EMPTY;
-    const snap = snapshot();
-    state.marks[idx] = next;
+  function nextMark(mark) {
+    return mark === C.EMPTY ? C.MARK : mark === C.MARK ? C.STAR : C.EMPTY;
+  }
+
+  function setMark(idx, value) {
+    state.marks[idx] = value;
     state.auto[idx] = 0;
     applyAutoMarks();
+  }
+
+  function cycleCell(idx) {
+    if (!state.puzzle) return;
+    const snap = snapshot();
+    setMark(idx, nextMark(state.marks[idx]));
     commitSnapshot(snap);
     haptic();
     render();
     save();
+  }
+
+  function applyMarkStrokeCell(idx, stroke) {
+    setMark(idx, stroke.to);
+    stroke.changed = true;
+    render();
+  }
+
+  function processStrokePoint(clientX, clientY, stroke) {
+    const el = document.elementFromPoint(clientX, clientY);
+    const cell = el && el.closest ? el.closest(".cell") : null;
+    if (!cell || !els.board.contains(cell)) return;
+    const idx = Number(cell.dataset.index);
+    if (stroke.kind === "paint") {
+      paintAt(idx, stroke.value);
+      return;
+    }
+    if (stroke.snapshot.marks[idx] !== stroke.from) return;
+    if (state.marks[idx] !== stroke.from) return;
+    applyMarkStrokeCell(idx, stroke);
   }
 
   function paintValueFor(idx) {
@@ -926,11 +952,13 @@
       const value = paintValueFor(idx);
       if (state.paint[idx] === value) return;
       state.stroke = {
+        kind: "paint",
         pointerId: event.pointerId,
         value,
         snapshot: snapshot(),
         changed: false,
-        lastIdx: idx,
+        lastX: event.clientX,
+        lastY: event.clientY,
       };
       try {
         els.board.setPointerCapture(event.pointerId);
@@ -940,7 +968,24 @@
       paintAt(idx, value);
       haptic();
     } else {
-      cycleCell(idx);
+      const from = state.marks[idx];
+      state.stroke = {
+        kind: "mark",
+        pointerId: event.pointerId,
+        from,
+        to: nextMark(from),
+        snapshot: snapshot(),
+        changed: false,
+        lastX: event.clientX,
+        lastY: event.clientY,
+      };
+      try {
+        els.board.setPointerCapture(event.pointerId);
+      } catch (err) {
+        /* Ignore. */
+      }
+      applyMarkStrokeCell(idx, state.stroke);
+      haptic();
     }
   }
 
@@ -948,13 +993,16 @@
     const stroke = state.stroke;
     if (!stroke || event.pointerId !== stroke.pointerId) return;
     event.preventDefault();
-    const el = document.elementFromPoint(event.clientX, event.clientY);
-    const cell = el && el.closest ? el.closest(".cell") : null;
-    if (!cell) return;
-    const idx = Number(cell.dataset.index);
-    if (idx === stroke.lastIdx) return;
-    stroke.lastIdx = idx;
-    paintAt(idx, stroke.value);
+    const dx = event.clientX - stroke.lastX;
+    const dy = event.clientY - stroke.lastY;
+    const distance = Math.hypot(dx, dy);
+    const boardSize = els.board.getBoundingClientRect().width / state.puzzle.size;
+    const samples = Math.max(1, Math.ceil(distance / Math.max(4, boardSize * 0.45)));
+    for (let i = 1; i <= samples; i++) {
+      processStrokePoint(stroke.lastX + (dx * i) / samples, stroke.lastY + (dy * i) / samples, stroke);
+    }
+    stroke.lastX = event.clientX;
+    stroke.lastY = event.clientY;
   }
 
   function onBoardPointerEnd(event) {
