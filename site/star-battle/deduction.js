@@ -419,6 +419,119 @@
     return app.result();
   }
 
+
+  function applyBandPlacements(board, state) {
+    const app = makeApplier(board, state);
+    const size = board.size;
+    const stars = board.stars;
+
+    for (const orientation of ["row", "col"]) {
+      for (let start = 0; start < size - 1; start++) {
+        const cellSet = [];
+        if (orientation === "row") {
+          for (let r = start; r <= start + 1; r++) {
+            for (let c = 0; c < size; c++) cellSet.push(r * size + c);
+          }
+        } else {
+          for (let c = start; c <= start + 1; c++) {
+            for (let r = 0; r < size; r++) cellSet.push(r * size + c);
+          }
+        }
+
+        const lineStars = [];
+        for (let i = 0; i < 2; i++) {
+          const index = start + i;
+          lineStars.push(orientation === "row" ? state.rowStars[index] : state.colStars[index]);
+        }
+        const needs = lineStars.map((count) => stars - count);
+        if (needs.some((need) => need < 0)) {
+          app.fail();
+          continue;
+        }
+        const needed = needs[0] + needs[1];
+        if (needed === 0) continue;
+
+        const unknown = [];
+        for (const cell of cellSet) if (state.marks[cell] === UNKNOWN) unknown.push(cell);
+        if (unknown.length < needed) {
+          app.fail();
+          continue;
+        }
+
+        const lineAdd = [0, 0];
+        const otherAdd = new Uint8Array(size);
+        const regAdd = new Uint8Array(size);
+        const combo = [];
+        const placements = [];
+
+        function rec(pos, depth) {
+          if (depth === needed) {
+            placements.push(combo.slice());
+            return;
+          }
+          for (let i = pos; i < unknown.length; i++) {
+            const idx = unknown[i];
+            const line = orientation === "row" ? Math.floor(idx / size) : idx % size;
+            const li = line - start;
+            const other = orientation === "row" ? idx % size : Math.floor(idx / size);
+            const g = board.regions[idx];
+
+            if (lineAdd[li] >= needs[li]) continue;
+            if (orientation === "row") {
+              if (state.colStars[other] + otherAdd[other] >= stars) continue;
+            } else if (state.rowStars[other] + otherAdd[other] >= stars) continue;
+            if (state.regStars[g] + regAdd[g] >= stars) continue;
+
+            let bad = false;
+            forEachNeighbor(idx, size, (nb) => {
+              if (state.marks[nb] === STAR) bad = true;
+            });
+            if (bad) continue;
+
+            for (const chosen of combo) {
+              const cr = Math.floor(chosen / size);
+              const cc = chosen % size;
+              const nr = Math.floor(idx / size);
+              const nc = idx % size;
+              if (Math.abs(cr - nr) <= 1 && Math.abs(cc - nc) <= 1) {
+                bad = true;
+                break;
+              }
+            }
+            if (bad) continue;
+
+            combo.push(idx);
+            lineAdd[li]++;
+            otherAdd[other]++;
+            regAdd[g]++;
+            rec(i + 1, depth + 1);
+            combo.pop();
+            lineAdd[li]--;
+            otherAdd[other]--;
+            regAdd[g]--;
+          }
+        }
+
+        rec(0, 0);
+        if (!placements.length) {
+          app.fail();
+          continue;
+        }
+
+        const counts = new Uint16Array(board.total);
+        for (const placement of placements) {
+          for (const cell of placement) counts[cell]++;
+        }
+        for (const cell of cellSet) {
+          if (state.marks[cell] !== UNKNOWN) continue;
+          if (counts[cell] === placements.length) app.star(cell);
+          else if (counts[cell] === 0) app.x(cell);
+        }
+      }
+    }
+    return app.result();
+  }
+
   const RULES = [
     { name: "star-neighbors", level: 1, apply: applyStarNeighbors },
     { name: "single-cell-region", level: 1, k: [1], apply: applySingleCellRegion },
@@ -428,6 +541,7 @@
     { name: "three-cell-region", level: 2, k: [2], apply: applyThreeCellRegion },
     { name: "local-placements", level: 2, apply: applyLocalPlacements },
     { name: "local-common-neighbors", level: 3, apply: applyLocalCommonNeighbors },
+    { name: "two-line-band", level: 4, apply: applyBandPlacements },
   ];
 
   function packFor(stars, maxLevel) {

@@ -3,16 +3,16 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const BUILD = "8";
+  const BUILD = "9";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
   const CONFIGS = {
     "k1-easy": { id: "k1-easy", mode: 1, stars: 1, size: 6, difficulty: "easy", label: "Easy", maxLevel: 1, maxAttempts: 10000, timeBudgetMs: 3000 },
     "k1-medium": { id: "k1-medium", mode: 1, stars: 1, size: 8, difficulty: "medium", label: "Medium", maxLevel: 2, maxAttempts: 15000, timeBudgetMs: 6000 },
     "k1-hard": { id: "k1-hard", mode: 1, stars: 1, size: 10, difficulty: "hard", label: "Hard", maxLevel: 3, maxAttempts: 40000, timeBudgetMs: 10000 },
-    "k2-easy": { id: "k2-easy", mode: 2, stars: 2, size: 8, difficulty: "easy", label: "Easy", maxLevel: 3, maxAttempts: 15000, timeBudgetMs: 6000 },
+    "k2-easy": { id: "k2-easy", mode: 2, stars: 2, size: 8, difficulty: "easy", label: "Easy", maxLevel: 2, maxAttempts: 15000, timeBudgetMs: 6000 },
     "k2-medium": { id: "k2-medium", mode: 2, stars: 2, size: 9, difficulty: "medium", label: "Medium", maxLevel: 3, maxAttempts: 15000, timeBudgetMs: 6000 },
-    "k2-hard": { id: "k2-hard", mode: 2, stars: 2, size: 10, difficulty: "hard", label: "Hard", maxLevel: 3, maxAttempts: 40000, timeBudgetMs: 20000 },
+    "k2-hard": { id: "k2-hard", mode: 2, stars: 2, size: 10, difficulty: "hard", label: "Hard", maxLevel: 4, maxAttempts: 40000, timeBudgetMs: 15000 },
   };
   const DIFFICULTY_ORDER = ["easy", "medium", "hard"];
   const DEFAULT_CONFIG = CONFIGS["k2-easy"];
@@ -27,7 +27,7 @@
   }
 
   function describeConfig(config) {
-    return `${config.size}×${config.size} · ${config.stars}★ · ${config.label}`;
+    return `${config.size}×${config.size} · ${config.stars}★ · ${config.label} · L${config.maxLevel}`;
   }
   const DEFAULT_SETTINGS = { autoNeighbors: true, autoLines: false, haptics: true };
   const MAX_HISTORY = 200;
@@ -90,9 +90,16 @@
     lastPointerAt: 0,
   };
 
-  let requestId = 0;
-  let activeRequest = null;
-  let worker = null;
+  const QUEUE_KEY = "star-battle.queue.v1";
+  const QUEUE_TARGET = 2;
+  const queues = Object.create(null);
+  for (const id of Object.keys(CONFIGS)) queues[id] = [];
+  let backgroundsRunning = false;
+  let backgroundConfigId = null;
+  let backgroundCooldown = new Map();
+  let interactiveTask = null;
+  let interactiveToken = 0;
+  let workerSeq = 0;
   let workerBroken = false;
   let swRegistration = null;
 
@@ -141,7 +148,7 @@
     for (const config of configsForMode(mode)) {
       const option = document.createElement("option");
       option.value = config.difficulty;
-      option.textContent = `${config.label} · ${config.size}×${config.size}`;
+      option.textContent = `${config.label} · ${config.size}×${config.size} · L${config.maxLevel}`;
       els.difficultySelect.appendChild(option);
     }
     els.difficultySelect.value = selected;
@@ -180,8 +187,8 @@
       const d = diff || state.diff;
       finishStroke();
       setTool("play");
-      els.loadingText.textContent = `Building a ${d.label.toLowerCase()} board…`;
-      els.status.textContent = `Generating a ${d.label.toLowerCase()} puzzle…`;
+      els.loadingText.textContent = `Building ${describeConfig(d)}…`;
+      els.status.textContent = `Generating ${describeConfig(d)}…`;
       els.status.className = "";
       els.winBanner.hidden = true;
       els.board.classList.remove("solved");
@@ -193,8 +200,8 @@
   function updateControls() {
     const hasPuzzle = !!state.puzzle;
     const disabled = state.loading || !hasPuzzle;
-    els.modeSelect.disabled = state.loading;
-    els.difficultySelect.disabled = state.loading;
+    els.modeSelect.disabled = false;
+    els.difficultySelect.disabled = false;
     els.newPuzzle.disabled = state.loading;
     els.undo.disabled = disabled || state.history.length === 0;
     els.redo.disabled = disabled || state.redo.length === 0;
@@ -211,110 +218,261 @@
     return false;
   }
 
-  function getWorker() {
-    if (worker) return worker;
-    if (workerBroken) return null;
-    try {
-      worker = new Worker("./worker.js");
-      worker.onmessage = onWorkerMessage;
-      worker.onerror = onWorkerError;
-      worker.onmessageerror = onWorkerError;
-      return worker;
-    } catch (err) {
-      workerBroken = true;
-      worker = null;
-      return null;
-    }
-  }
-
-  function onWorkerMessage(event) {
-    const data = event.data || {};
-    if (!activeRequest || data.id !== activeRequest.id || data.id !== requestId) return;
-    if (data.progress) {
-      if (data.progress.attempts) {
-        els.loadingText.textContent = `Searching for a logic-certified board… (${data.progress.attempts} layouts)`;
-      }
-      return;
-    }
-    const request = activeRequest;
-    clearTimeout(request.timeout);
-    activeRequest = null;
-    if (data.puzzle) {
-      applyPuzzle(data.puzzle, request.diff, null);
-    } else if (data.error) {
-      generateOnMain(request.id, request.diff, request.options, data.error);
-    } else {
-      setLoading(false);
-      els.status.textContent = "Could not certify a puzzle within the time budget. Try New puzzle.";
-      els.status.className = "bad";
-      els.verified.textContent = "Generation failed";
-      els.verified.className = "badge warn";
-      updateControls();
-    }
-  }
-
-  function onWorkerError(event) {
-    console.error("Star Battle worker failed", event);
-    workerBroken = true;
-    if (worker) worker.terminate();
-    worker = null;
-    if (!activeRequest) return;
-    const request = activeRequest;
-    clearTimeout(request.timeout);
-    activeRequest = null;
-    if (request.id === requestId) generateOnMain(request.id, request.diff, request.options, "Worker failed");
-  }
-
-  function generateOnMain(id, diff, options) {
-    if (id !== requestId) return;
-    let puzzle = null;
-    try {
-      const generator = window.StarBattleDeduction || C;
-      puzzle = generator.generatePuzzle(options);
-    } catch (err) {
-      console.error(err);
-    }
-    if (id !== requestId) return;
-    if (!puzzle) {
-      setLoading(false);
-      els.status.textContent = "Could not generate a puzzle. Try again.";
-      els.status.className = "bad";
-      els.verified.textContent = "Generation failed";
-      els.verified.className = "badge warn";
-      updateControls();
-      return;
-    }
-    applyPuzzle(puzzle, diff, null);
-  }
-
-  function startNewPuzzle(diff) {
-    if (state.loading) return;
-    setSelectedDiff(diff);
-    setLoading(true, diff);
-    const id = ++requestId;
-    const options = {
-      size: diff.size,
-      stars: diff.stars,
+  function optionsFor(config) {
+    return {
+      size: config.size,
+      stars: config.stars,
       seed: C.randomSeed(),
-      maxAttempts: diff.maxAttempts,
-      timeBudgetMs: diff.timeBudgetMs,
-      maxLevel: diff.maxLevel,
+      maxAttempts: config.maxAttempts,
+      timeBudgetMs: config.timeBudgetMs,
+      maxLevel: config.maxLevel,
       allowFallback: false,
     };
-    const w = getWorker();
-    if (!w) {
-      setTimeout(() => generateOnMain(id, diff, options), 30);
+  }
+
+  function serializePuzzle(puzzle) {
+    return {
+      size: puzzle.size,
+      stars: puzzle.stars,
+      regions: Array.from(puzzle.regions),
+      solution: Array.from(puzzle.solution),
+      unique: puzzle.unique,
+      seed: puzzle.seed,
+      deduction: puzzle.deduction || null,
+    };
+  }
+
+  function saveQueues() {
+    const payload = { build: BUILD, queues: {} };
+    for (const [id, list] of Object.entries(queues)) {
+      payload.queues[id] = list.map(serializePuzzle);
+    }
+    try {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(payload));
+    } catch (err) {
+      /* Storage can be unavailable in private mode. */
+    }
+  }
+
+  function loadQueues() {
+    let raw;
+    try {
+      raw = localStorage.getItem(QUEUE_KEY);
+    } catch (err) {
       return;
     }
-    const timeout = setTimeout(() => {
-      if (!activeRequest || activeRequest.id !== id) return;
-      activeRequest = null;
-      if (worker) worker.terminate();
-      worker = null;
-      generateOnMain(id, diff, options);
-    }, diff.timeBudgetMs + 10000);
-    activeRequest = { id, diff, options, timeout };
-    w.postMessage({ id, options });
+    if (!raw) return;
+    try {
+      const data = JSON.parse(raw);
+      if (data.build !== BUILD || !data.queues) return;
+      for (const [id, list] of Object.entries(data.queues)) {
+        const config = CONFIGS[id];
+        if (!config || !Array.isArray(list)) continue;
+        for (const entry of list.slice(0, QUEUE_TARGET)) {
+          const puzzle = normalizePuzzle(entry);
+          if (!puzzle || !puzzle.unique || !puzzle.deduction) continue;
+          if (puzzle.size !== config.size || puzzle.stars !== config.stars) continue;
+          queues[id].push(puzzle);
+        }
+      }
+    } catch (err) {
+      /* Ignore a corrupt queue. */
+    }
+  }
+
+  function addToQueue(config, rawPuzzle) {
+    const puzzle = normalizePuzzle(rawPuzzle);
+    if (!puzzle || !puzzle.unique || !puzzle.deduction) return false;
+    if (puzzle.size !== config.size || puzzle.stars !== config.stars) return false;
+    if (queues[config.id].length >= QUEUE_TARGET) return false;
+    queues[config.id].push(puzzle);
+    saveQueues();
+    return true;
+  }
+
+  function takeFromQueue(config) {
+    const list = queues[config.id];
+    if (!list || !list.length) return null;
+    const puzzle = list.shift();
+    saveQueues();
+    return puzzle;
+  }
+
+  function queueNeeds(config) {
+    if (backgroundConfigId === config.id) return false;
+    if (interactiveTask && interactiveTask.config.id === config.id) return false;
+    if ((backgroundCooldown.get(config.id) || 0) > Date.now()) return false;
+    return queues[config.id].length < QUEUE_TARGET;
+  }
+
+  function nextBackgroundConfig() {
+    const order = [];
+    const add = (config) => {
+      if (config && order.indexOf(config) === -1) order.push(config);
+    };
+    add(state.diff);
+    for (const config of configsForMode(state.diff.mode)) add(config);
+    for (const config of Object.values(CONFIGS)) add(config);
+    return order.find(queueNeeds) || null;
+  }
+
+  function runBackground() {
+    if (backgroundsRunning || workerBroken) return;
+    if (document.visibilityState === "hidden") return;
+    backgroundsRunning = true;
+
+    (async () => {
+      try {
+        while (document.visibilityState !== "hidden") {
+          const config = nextBackgroundConfig();
+          if (!config) break;
+          backgroundConfigId = config.id;
+          try {
+            const puzzle = await startWorkerTask(optionsFor(config)).promise;
+            addToQueue(config, puzzle);
+          } catch (err) {
+            backgroundCooldown.set(config.id, Date.now() + 60000);
+          }
+          backgroundConfigId = null;
+          saveQueues();
+          if (workerBroken) break;
+        }
+      } finally {
+        backgroundConfigId = null;
+        backgroundsRunning = false;
+      }
+    })();
+  }
+
+  function startLocalTask(options) {
+    const promise = new Promise((resolve, reject) => {
+      setTimeout(() => {
+        try {
+          const generator = window.StarBattleDeduction || C;
+          const puzzle = generator.generatePuzzle(options);
+          if (puzzle) resolve(puzzle);
+          else reject(new Error("No certified puzzle"));
+        } catch (err) {
+          reject(err);
+        }
+      }, 20);
+    });
+    return { promise };
+  }
+
+  function startWorkerTask(options, onProgress) {
+    if (workerBroken) return startLocalTask(options);
+    let worker;
+    try {
+      worker = new Worker("./worker.js");
+    } catch (err) {
+      workerBroken = true;
+      return startLocalTask(options);
+    }
+
+    const id = ++workerSeq;
+    let settled = false;
+    let resolveFn;
+    let rejectFn;
+    const promise = new Promise((resolve, reject) => {
+      resolveFn = resolve;
+      rejectFn = reject;
+    });
+
+    function finish(callback) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        worker.terminate();
+      } catch (err) {
+        /* Ignore. */
+      }
+      callback();
+    }
+
+    const timer = setTimeout(
+      () => finish(() => rejectFn(new Error("Worker timed out"))),
+      (options.timeBudgetMs || 10000) + 12000
+    );
+
+    worker.onmessage = (event) => {
+      const data = event.data || {};
+      if (data.id !== id) return;
+      if (data.progress) {
+        if (onProgress) onProgress(data.progress);
+        return;
+      }
+      finish(() => {
+        if (data.puzzle) resolveFn(data.puzzle);
+        else rejectFn(new Error(data.error || "No certified puzzle"));
+      });
+    };
+    worker.onerror = () => finish(() => rejectFn(new Error("Worker failed")));
+    worker.onmessageerror = () => finish(() => rejectFn(new Error("Worker message failed")));
+    try {
+      worker.postMessage({ id, options });
+    } catch (err) {
+      finish(() => rejectFn(err));
+    }
+
+    return { promise };
+  }
+
+  function detachInteractive() {
+    if (!interactiveTask) return;
+    interactiveTask = null;
+    interactiveToken++;
+  }
+
+  function showGenerationFailure() {
+    setLoading(false);
+    els.status.textContent = "Could not certify a puzzle. Try another difficulty or press New.";
+    els.status.className = "bad";
+    els.verified.textContent = "Generation failed";
+    els.verified.className = "badge warn";
+    updateControls();
+    runBackground();
+  }
+
+  function startNewPuzzle(config) {
+    setSelectedDiff(config);
+
+    const queued = takeFromQueue(config);
+    if (queued) {
+      detachInteractive();
+      applyPuzzle(queued, config, null);
+      runBackground();
+      return;
+    }
+
+    detachInteractive();
+    setLoading(true, config);
+    const token = ++interactiveToken;
+    const task = startWorkerTask(optionsFor(config), (progress) => {
+      if (!interactiveTask || interactiveTask.token !== token) return;
+      if (progress.attempts) {
+        els.loadingText.textContent = `Searching for a logic-certified board… (${progress.attempts} layouts)`;
+      }
+    });
+    interactiveTask = { token, config, task };
+
+    task.promise
+      .then((puzzle) => {
+        if (!interactiveTask || interactiveTask.token !== token) {
+          addToQueue(config, puzzle);
+          runBackground();
+          return;
+        }
+        interactiveTask = null;
+        applyPuzzle(puzzle, config, null);
+        runBackground();
+      })
+      .catch(() => {
+        if (!interactiveTask || interactiveTask.token !== token) return;
+        interactiveTask = null;
+        showGenerationFailure();
+      });
   }
 
   function normalizePuzzle(puzzle) {
@@ -1202,14 +1360,13 @@
 
   function bindEvents() {
     els.modeSelect.addEventListener("change", () => {
-      if (state.loading) return;
       const mode = Number(els.modeSelect.value);
       const difficulty = state.diff ? state.diff.difficulty : "easy";
       const diff = configFor(mode, difficulty) || configsForMode(mode)[0];
       if (diff) startNewPuzzle(diff);
     });
     els.difficultySelect.addEventListener("change", () => {
-      if (state.loading || !state.diff) return;
+      if (!state.diff) return;
       const diff = configFor(state.diff.mode, els.difficultySelect.value);
       if (diff) startNewPuzzle(diff);
     });
@@ -1244,10 +1401,18 @@
     els.board.addEventListener("contextmenu", (event) => event.preventDefault());
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") save();
-      else if (swRegistration) swRegistration.update().catch(() => {});
+      if (document.visibilityState === "hidden") {
+        save();
+        saveQueues();
+      } else {
+        if (swRegistration) swRegistration.update().catch(() => {});
+        runBackground();
+      }
     });
-    window.addEventListener("pagehide", save);
+    window.addEventListener("pagehide", () => {
+      save();
+      saveQueues();
+    });
   }
 
   function init() {
@@ -1256,10 +1421,12 @@
     syncSettingsUI();
     bindEvents();
     setTool("play");
+    loadQueues();
     const saved = loadSaved();
     if (saved) applyPuzzle(saved.puzzle, saved.diff, saved);
     else startNewPuzzle(DEFAULT_CONFIG);
     if (els.buildInfo) els.buildInfo.textContent = `Build ${BUILD}`;
+    runBackground();
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       const hadController = !!navigator.serviceWorker.controller;
       let refreshing = false;
