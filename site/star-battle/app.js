@@ -3,7 +3,7 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const BUILD = "9";
+  const BUILD = "10";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
   const CONFIGS = {
@@ -871,8 +871,31 @@
       render();
       save();
       if (els.winBanner.hidden) {
-        els.status.textContent = "Hint: that star cannot be in a valid solution.";
-        els.status.className = "bad";
+        els.status.textContent = "Hint: removed an invalid star.";
+        els.status.className = "";
+      }
+      return;
+    }
+
+    let wrongMark = -1;
+    for (const cell of solution) {
+      if (state.marks[cell] === C.MARK) {
+        wrongMark = cell;
+        break;
+      }
+    }
+    if (wrongMark >= 0) {
+      const snap = snapshot();
+      state.marks[wrongMark] = C.EMPTY;
+      state.auto[wrongMark] = 0;
+      applyAutoMarks();
+      commitSnapshot(snap);
+      haptic();
+      render();
+      save();
+      if (els.winBanner.hidden) {
+        els.status.textContent = "Hint: cleared an incorrect ×.";
+        els.status.className = "";
       }
       return;
     }
