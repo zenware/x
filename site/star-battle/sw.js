@@ -1,5 +1,5 @@
 /* Offline cache for Star Battle. Bump the version when shipping app changes. */
-const CACHE = "star-battle-v4";
+const CACHE = "star-battle-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -21,10 +21,18 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim())
+    (async () => {
+      const keys = await caches.keys();
+      const oldCaches = keys.filter((key) => key.startsWith("star-battle-") && key !== CACHE);
+      await Promise.all(oldCaches.map((key) => caches.delete(key)));
+      await self.clients.claim();
+      if (oldCaches.length) {
+        // A deployment replaced a previous build. Refresh controlled tabs so
+        // nobody keeps playing a stale cached UI after an update.
+        const clients = await self.clients.matchAll({ type: "window" });
+        await Promise.allSettled(clients.map((client) => client.navigate(client.url)));
+      }
+    })()
   );
 });
 
@@ -36,15 +44,21 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(request, { ignoreSearch: true });
-      const network = fetch(request)
-        .then((response) => {
-          if (response && response.ok) cache.put(request, response.clone());
-          return response;
-        })
-        .catch(() => null);
-      if (cached) return cached;
-      return (await network) || (await caches.match("./index.html")) || Response.error();
+      try {
+        // Always prefer the network while online so a deployment is picked up
+        // on the next load. The cache is only for offline play.
+        const response = await fetch(request, { cache: "reload" });
+        if (response && response.ok) cache.put(request, response.clone());
+        return response;
+      } catch (err) {
+        const cached = await cache.match(request, { ignoreSearch: true });
+        if (cached) return cached;
+        if (request.mode === "navigate") {
+          const fallback = await caches.match("./index.html");
+          if (fallback) return fallback;
+        }
+        return Response.error();
+      }
     })
   );
 });

@@ -3,6 +3,7 @@
   "use strict";
 
   const C = window.StarBattleCore;
+  const BUILD = "5";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
   const DIFFS = {
@@ -51,6 +52,7 @@
     optAutoNeighbors: $("optAutoNeighbors"),
     optAutoLines: $("optAutoLines"),
     optHaptics: $("optHaptics"),
+    buildInfo: $("buildInfo"),
   };
 
   const state = {
@@ -74,6 +76,7 @@
   let activeRequest = null;
   let worker = null;
   let workerBroken = false;
+  let swRegistration = null;
 
   function loadSettings() {
     try {
@@ -1173,6 +1176,7 @@
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") save();
+      else if (swRegistration) swRegistration.update().catch(() => {});
     });
     window.addEventListener("pagehide", save);
   }
@@ -1186,8 +1190,22 @@
     const saved = loadSaved();
     if (saved) applyPuzzle(saved.puzzle, saved.diff, saved);
     else startNewPuzzle(DIFFS[DEFAULT_DIFF]);
+    if (els.buildInfo) els.buildInfo.textContent = `Build ${BUILD}`;
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      const hadController = !!navigator.serviceWorker.controller;
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!hadController || refreshing) return;
+        refreshing = true;
+        location.reload();
+      });
+      navigator.serviceWorker
+        .register("./sw.js", { updateViaCache: "none" })
+        .then((registration) => {
+          swRegistration = registration;
+          registration.update().catch(() => {});
+        })
+        .catch(() => {});
     }
   }
 
