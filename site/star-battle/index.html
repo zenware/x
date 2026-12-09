@@ -313,6 +313,34 @@
         box-shadow: inset 0 0 0 2px var(--bad);
       }
       .cell.conflict .glyph { color: var(--bad); text-shadow: none; }
+      .cell.flash { animation: cell-flash 500ms ease-out; }
+      @keyframes cell-flash {
+        0% { box-shadow: inset 0 0 0 2px var(--good), inset 0 0 16px color-mix(in srgb, var(--good) 45%, transparent); }
+        100% { box-shadow: inset 0 0 0 1px var(--gridline); }
+      }
+      .board.no-region-colors .cell { background-color: var(--bg); }
+      .board.no-region-colors .cell.conflict {
+        background-color: color-mix(in srgb, var(--bad) 24%, var(--bg));
+      }
+      .board.no-region-labels .region-tag { display: none; }
+      .tap-ripple {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--accent) 55%, transparent);
+        pointer-events: none;
+        transform: translate(-50%, -50%);
+        z-index: 3;
+      }
+      .confetti-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 3;
+      }
       .cell .region-tag {
         position: absolute;
         top: 1px;
@@ -466,6 +494,20 @@
         z-index: 4;
       }
       .win[hidden] { display: none; }
+      .win:not([hidden]) { animation: win-pop 420ms cubic-bezier(0.2, 1.4, 0.4, 1); }
+      @keyframes win-pop {
+        from { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+        to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      }
+      body.no-motion .cell,
+      body.no-motion .count,
+      body.no-motion .chip,
+      body.no-motion .badge,
+      body.no-motion .spinner,
+      body.no-motion .win {
+        animation: none !important;
+        transition: none !important;
+      }
 
       details.rules {
         margin-top: 0.7rem;
@@ -489,6 +531,8 @@
 
       dialog.settings-dialog {
         width: min(92vw, 420px);
+        max-height: min(90vh, 680px);
+        overflow-y: auto;
         padding: 0;
         border: 1px solid var(--border);
         border-radius: 14px;
@@ -642,6 +686,7 @@
           <li>Settings let you automatically place × marks around stars and in finished rows, columns and regions.</li>
           <li>Every generated board has one verified solution and is certified solvable by a non-branching deduction rule pack. Hints are available on certified boards.</li>
           <li>Hints first clear invalid marks, one per hint, before revealing stars.</li>
+          <li>A perfect solve — no hints and no auto-finished-lines — earns confetti.</li>
         </ul>
       </details>
 
@@ -676,7 +721,35 @@
           <input type="checkbox" id="optHaptics" />
           <span>
             <strong>Vibration feedback</strong>
-            <small>Use a short vibration on supported phones.</small>
+            <small>Use short vibration patterns on supported phones.</small>
+          </span>
+        </label>
+        <label class="setting">
+          <input type="checkbox" id="optAnimations" />
+          <span>
+            <strong>Animations &amp; motion</strong>
+            <small>Star pops, ripples, shakes, completion flashes and the win celebration.</small>
+          </span>
+        </label>
+        <label class="setting">
+          <input type="checkbox" id="optRegionColors" />
+          <span>
+            <strong>Region colors</strong>
+            <small>Fill regions with colored tints. Region borders stay visible when off.</small>
+          </span>
+        </label>
+        <label class="setting">
+          <input type="checkbox" id="optRegionLabels" />
+          <span>
+            <strong>Region labels</strong>
+            <small>Show the small letter in the first cell of each region.</small>
+          </span>
+        </label>
+        <label class="setting">
+          <input type="checkbox" id="optSound" />
+          <span>
+            <strong>Sound effects</strong>
+            <small>Quiet synthesized ticks, pops and completion sounds. Off by default.</small>
           </span>
         </label>
         <button type="submit" class="primary done">Done</button>

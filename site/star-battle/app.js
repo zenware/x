@@ -3,7 +3,7 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const BUILD = "10";
+  const BUILD = "11";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
   const CONFIGS = {
@@ -29,7 +29,15 @@
   function describeConfig(config) {
     return `${config.size}×${config.size} · ${config.stars}★ · ${config.label} · L${config.maxLevel}`;
   }
-  const DEFAULT_SETTINGS = { autoNeighbors: true, autoLines: false, haptics: true };
+  const DEFAULT_SETTINGS = {
+    autoNeighbors: true,
+    autoLines: false,
+    haptics: true,
+    animations: true,
+    regionColors: true,
+    regionLabels: true,
+    sound: false,
+  };
   const MAX_HISTORY = 200;
   const PAINTS = [
     { value: 1, name: "Yellow", color: "#eab308" },
@@ -70,6 +78,10 @@
     optAutoNeighbors: $("optAutoNeighbors"),
     optAutoLines: $("optAutoLines"),
     optHaptics: $("optHaptics"),
+    optAnimations: $("optAnimations"),
+    optRegionColors: $("optRegionColors"),
+    optRegionLabels: $("optRegionLabels"),
+    optSound: $("optSound"),
     buildInfo: $("buildInfo"),
   };
 
@@ -88,6 +100,14 @@
     focusIndex: 0,
     stroke: null,
     lastPointerAt: 0,
+    run: { hints: 0, autoLinesUsed: false, celebrated: false },
+    suppressCelebration: false,
+    prevBad: null,
+    prevRowCounts: null,
+    prevColCounts: null,
+    prevRowsDone: null,
+    prevColsDone: null,
+    prevRegsDone: null,
   };
 
   const QUEUE_KEY = "star-battle.queue.v1";
@@ -102,6 +122,9 @@
   let workerSeq = 0;
   let workerBroken = false;
   let swRegistration = null;
+  let audioContext = null;
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let reduceMotion = motionQuery.matches;
 
   function loadSettings() {
     try {
@@ -112,6 +135,10 @@
         autoNeighbors: data.autoNeighbors !== false,
         autoLines: data.autoLines === true,
         haptics: data.haptics !== false,
+        animations: data.animations !== false,
+        regionColors: data.regionColors !== false,
+        regionLabels: data.regionLabels !== false,
+        sound: data.sound === true,
       };
     } catch (err) {
       return Object.assign({}, DEFAULT_SETTINGS);
@@ -130,17 +157,289 @@
     els.optAutoNeighbors.checked = state.settings.autoNeighbors;
     els.optAutoLines.checked = state.settings.autoLines;
     els.optHaptics.checked = state.settings.haptics;
+    els.optAnimations.checked = state.settings.animations;
+    els.optRegionColors.checked = state.settings.regionColors;
+    els.optRegionLabels.checked = state.settings.regionLabels;
+    els.optSound.checked = state.settings.sound;
   }
 
-  function haptic(ms) {
+  function juiceEnabled() {
+    return state.settings.animations && !reduceMotion;
+  }
+
+  function applyDisplaySettings() {
+    if (!els.board) return;
+    els.board.classList.toggle("no-region-colors", !state.settings.regionColors);
+    els.board.classList.toggle("no-region-labels", !state.settings.regionLabels);
+    document.body.classList.toggle("no-motion", !juiceEnabled());
+  }
+
+  function haptic(pattern) {
     if (!state.settings.haptics) return;
     if (typeof navigator.vibrate === "function") {
       try {
-        navigator.vibrate(ms || 8);
+        navigator.vibrate(pattern == null ? 8 : pattern);
       } catch (err) {
         /* Ignore unsupported vibration. */
       }
     }
+  }
+
+  function ensureAudio() {
+    if (!state.settings.sound) return null;
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    if (!audioContext) audioContext = new AudioCtor();
+    if (audioContext.state === "suspended") audioContext.resume().catch(() => {});
+    return audioContext;
+  }
+
+  function tone(frequency, duration, delay, type, volume) {
+    const ctx = audioContext;
+    if (!ctx) return;
+    const start = ctx.currentTime + (delay || 0);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || "sine";
+    osc.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume || 0.03, start + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.03);
+  }
+
+  function playSound(kind) {
+    if (!state.settings.sound) return;
+    if (!ensureAudio()) return;
+    if (kind === "x") tone(900, 0.035, 0, "square", 0.018);
+    else if (kind === "star") {
+      tone(660, 0.07, 0, "sine", 0.032);
+      tone(990, 0.09, 0.045, "sine", 0.026);
+    } else if (kind === "erase") tone(420, 0.05, 0, "triangle", 0.018);
+    else if (kind === "conflict") {
+      tone(180, 0.16, 0, "sawtooth", 0.03);
+      tone(140, 0.18, 0.05, "sawtooth", 0.025);
+    } else if (kind === "line") {
+      tone(523, 0.08, 0, "sine", 0.026);
+      tone(659, 0.1, 0.06, "sine", 0.022);
+    } else if (kind === "paint") tone(700, 0.025, 0, "sine", 0.012);
+    else if (kind === "hint") {
+      tone(740, 0.06, 0, "sine", 0.022);
+      tone(988, 0.08, 0.04, "sine", 0.018);
+    } else if (kind === "win") {
+      [523, 659, 784, 1046].forEach((freq, i) => tone(freq, 0.32, i * 0.09, "triangle", 0.04));
+    }
+  }
+
+  function animateGlyph(idx, kind) {
+    if (!juiceEnabled()) return;
+    const cell = els.board.children[idx];
+    if (!cell) return;
+    const glyph = cell.querySelector(".glyph");
+    if (!glyph) return;
+    if (kind === "star") {
+      glyph.animate(
+        [
+          { transform: "scale(0.55)", opacity: 0.2 },
+          { transform: "scale(1.12)", opacity: 1, offset: 0.65 },
+          { transform: "scale(1)", opacity: 1 },
+        ],
+        { duration: 280, easing: "cubic-bezier(0.2, 1.4, 0.4, 1)" }
+      );
+    } else if (kind === "x") {
+      glyph.animate(
+        [
+          { transform: "scale(0.6)", opacity: 0 },
+          { transform: "scale(1)", opacity: 0.72 },
+        ],
+        { duration: 150, easing: "ease-out" }
+      );
+    } else if (kind === "clear") {
+      glyph.animate([{ opacity: 0.8 }, { opacity: 0 }], { duration: 100, easing: "ease-out" });
+    }
+  }
+
+  function shakeCell(idx) {
+    if (!juiceEnabled()) return;
+    const cell = els.board.children[idx];
+    if (!cell) return;
+    cell.animate(
+      [
+        { transform: "translateX(0)" },
+        { transform: "translateX(-2px)" },
+        { transform: "translateX(2px)" },
+        { transform: "translateX(-1px)" },
+        { transform: "translateX(0)" },
+      ],
+      { duration: 220, easing: "ease-in-out" }
+    );
+  }
+
+  function pulseElement(el) {
+    if (!juiceEnabled() || !el) return;
+    el.animate(
+      [
+        { transform: "scale(1)" },
+        { transform: "scale(1.22)" },
+        { transform: "scale(1)" },
+      ],
+      { duration: 220, easing: "ease-out" }
+    );
+  }
+
+  function flashCells(indices) {
+    if (!juiceEnabled()) return;
+    for (const idx of indices) {
+      const cell = els.board.children[idx];
+      if (!cell) continue;
+      cell.classList.remove("flash");
+      void cell.offsetWidth;
+      cell.classList.add("flash");
+      setTimeout(() => cell.classList.remove("flash"), 520);
+    }
+  }
+
+  function flashRow(row) {
+    const size = state.puzzle.size;
+    const cells = [];
+    for (let c = 0; c < size; c++) cells.push(row * size + c);
+    flashCells(cells);
+  }
+
+  function flashCol(col) {
+    const size = state.puzzle.size;
+    const cells = [];
+    for (let r = 0; r < size; r++) cells.push(r * size + col);
+    flashCells(cells);
+  }
+
+  function flashRegion(region) {
+    const cells = [];
+    for (let idx = 0; idx < state.puzzle.regions.length; idx++) {
+      if (state.puzzle.regions[idx] === region) cells.push(idx);
+    }
+    flashCells(cells);
+  }
+
+  function tapRipple(cell, clientX, clientY) {
+    if (!juiceEnabled() || !cell) return;
+    const rect = cell.getBoundingClientRect();
+    const x = clientX == null ? rect.width / 2 : clientX - rect.left;
+    const y = clientY == null ? rect.height / 2 : clientY - rect.top;
+    const ripple = document.createElement("span");
+    ripple.className = "tap-ripple";
+    ripple.style.left = `${x}px`;
+    ripple.style.top = `${y}px`;
+    cell.appendChild(ripple);
+    const animation = ripple.animate(
+      [
+        { transform: "translate(-50%, -50%) scale(0.3)", opacity: 0.5 },
+        { transform: "translate(-50%, -50%) scale(2.2)", opacity: 0 },
+      ],
+      { duration: 360, easing: "ease-out" }
+    );
+    const remove = () => ripple.remove();
+    animation.onfinish = remove;
+    animation.oncancel = remove;
+  }
+
+  function animateDealIn() {
+    if (!juiceEnabled()) return;
+    const cells = els.board.children;
+    for (let idx = 0; idx < cells.length; idx++) {
+      const cell = cells[idx];
+      cell.animate(
+        [
+          { opacity: 0, transform: "scale(0.94)" },
+          { opacity: 1, transform: "scale(1)" },
+        ],
+        { duration: 220, delay: Math.min(idx * 5, 180), easing: "ease-out" }
+      );
+    }
+  }
+
+  function triggerConfetti() {
+    if (!juiceEnabled()) return;
+    const area = els.board.parentElement;
+    if (!area) return;
+    const canvas = document.createElement("canvas");
+    canvas.className = "confetti-canvas";
+    area.appendChild(canvas);
+    const rect = area.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      canvas.remove();
+      return;
+    }
+    ctx.scale(dpr, dpr);
+    const colors = ["#fbbf24", "#60a5fa", "#34d399", "#f472b6", "#a78bfa", "#f97316"];
+    const particles = Array.from({ length: 70 }, () => ({
+      x: rect.width / 2 + (Math.random() - 0.5) * 40,
+      y: rect.height / 2 + (Math.random() - 0.5) * 40,
+      vx: (Math.random() - 0.5) * 5.5,
+      vy: -(2.5 + Math.random() * 4),
+      size: 2 + Math.random() * 4,
+      rotation: Math.random() * Math.PI,
+      spin: (Math.random() - 0.5) * 0.35,
+      color: colors[Math.floor(Math.random() * colors.length)],
+    }));
+    const started = performance.now();
+    function frame(now) {
+      const elapsed = now - started;
+      if (elapsed > 1400) {
+        canvas.remove();
+        return;
+      }
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      ctx.globalAlpha = Math.max(0, 1 - elapsed / 1400);
+      for (const particle of particles) {
+        particle.vy += 0.09;
+        particle.x += particle.vx;
+        particle.y += particle.vy;
+        particle.rotation += particle.spin;
+        ctx.save();
+        ctx.translate(particle.x, particle.y);
+        ctx.rotate(particle.rotation);
+        ctx.fillStyle = particle.color;
+        ctx.fillRect(-particle.size / 2, -particle.size / 2, particle.size, particle.size * 0.62);
+        ctx.restore();
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function celebrateWin(perfect) {
+    haptic([12, 35, 12, 35, 30]);
+    playSound("win");
+    if (!juiceEnabled()) return;
+    els.board.animate(
+      [
+        { boxShadow: "0 0 0 0 rgba(52, 211, 153, 0)" },
+        { boxShadow: "0 0 0 8px rgba(52, 211, 153, 0.28)" },
+        { boxShadow: "0 0 0 0 rgba(52, 211, 153, 0)" },
+      ],
+      { duration: 900, easing: "ease-out" }
+    );
+    const stars = [...els.board.querySelectorAll('.cell[data-mark="star"]')];
+    stars.forEach((cell, i) => {
+      const glyph = cell.querySelector(".glyph");
+      if (!glyph) return;
+      glyph.animate(
+        [
+          { transform: "scale(0.7)", opacity: 0.4 },
+          { transform: "scale(1.18)", opacity: 1, offset: 0.5 },
+          { transform: "scale(1)", opacity: 1 },
+        ],
+        { duration: 420, delay: i * 30, easing: "cubic-bezier(0.2, 1.4, 0.4, 1)" }
+      );
+    });
+    if (perfect) triggerConfetti();
   }
 
   function syncDifficultyOptions(mode, selected) {
@@ -178,6 +477,7 @@
       els.verified.className = "badge warn";
       els.verified.title = "This generated board has more than one valid solution. Hints are disabled.";
     }
+    if (puzzle) pulseElement(els.verified);
   }
 
   function setLoading(on, diff) {
@@ -449,12 +749,7 @@
     detachInteractive();
     setLoading(true, config);
     const token = ++interactiveToken;
-    const task = startWorkerTask(optionsFor(config), (progress) => {
-      if (!interactiveTask || interactiveTask.token !== token) return;
-      if (progress.attempts) {
-        els.loadingText.textContent = `Searching for a logic-certified board… (${progress.attempts} layouts)`;
-      }
-    });
+    const task = startWorkerTask(optionsFor(config));
     interactiveTask = { token, config, task };
 
     task.promise
@@ -520,11 +815,24 @@
     state.redo = [];
     state.focusIndex = 0;
     state.stroke = null;
+    state.run = { hints: 0, autoLinesUsed: !!state.settings.autoLines, celebrated: false };
+    state.suppressCelebration = true;
+    state.prevBad = new Uint8Array(total);
+    state.prevRowCounts = new Uint8Array(puzzle.size);
+    state.prevColCounts = new Uint8Array(puzzle.size);
+    state.prevRowsDone = new Uint8Array(puzzle.size);
+    state.prevColsDone = new Uint8Array(puzzle.size);
+    state.prevRegsDone = new Uint8Array(puzzle.size);
     setTool("play");
     setLoading(false);
     setVerified(puzzle);
+    const oldConfetti = els.board.parentElement && els.board.parentElement.querySelector(".confetti-canvas");
+    if (oldConfetti) oldConfetti.remove();
     buildBoard();
+    applyDisplaySettings();
     render();
+    state.suppressCelebration = false;
+    animateDealIn();
     save();
     updateControls();
   }
@@ -754,11 +1062,14 @@
 
   function cycleCell(idx) {
     if (!state.puzzle) return;
+    const next = nextMark(state.marks[idx]);
     const snap = snapshot();
-    setMark(idx, nextMark(state.marks[idx]));
+    setMark(idx, next);
     commitSnapshot(snap);
-    haptic();
+    haptic(next === C.STAR ? [8, 25, 12] : next === C.MARK ? 5 : 3);
+    playSound(next === C.STAR ? "star" : next === C.MARK ? "x" : "erase");
     render();
+    animateGlyph(idx, next === C.STAR ? "star" : next === C.MARK ? "x" : "clear");
     save();
   }
 
@@ -777,6 +1088,7 @@
     state.auto[idx] = 0;
     stroke.changed = true;
     render();
+    animateGlyph(idx, "x");
   }
 
   function paintValueFor(idx) {
@@ -797,7 +1109,8 @@
     const snap = snapshot();
     state.paint[idx] = value;
     commitSnapshot(snap);
-    haptic();
+    haptic(4);
+    playSound("paint");
     render();
     save();
   }
@@ -844,7 +1157,8 @@
     }
     if (!changed) return;
     commitSnapshot(snap);
-    haptic(12);
+    haptic([10, 30, 10]);
+    playSound("erase");
     render();
     save();
   }
@@ -862,13 +1176,16 @@
       }
     }
     if (wrong >= 0) {
+      state.run.hints++;
       const snap = snapshot();
       state.marks[wrong] = C.MARK;
       state.auto[wrong] = 0;
       applyAutoMarks();
       commitSnapshot(snap);
-      haptic();
+      haptic(6);
+      playSound("x");
       render();
+      animateGlyph(wrong, "x");
       save();
       if (els.winBanner.hidden) {
         els.status.textContent = "Hint: removed an invalid star.";
@@ -885,13 +1202,16 @@
       }
     }
     if (wrongMark >= 0) {
+      state.run.hints++;
       const snap = snapshot();
       state.marks[wrongMark] = C.EMPTY;
       state.auto[wrongMark] = 0;
       applyAutoMarks();
       commitSnapshot(snap);
-      haptic();
+      haptic(4);
+      playSound("erase");
       render();
+      animateGlyph(wrongMark, "clear");
       save();
       if (els.winBanner.hidden) {
         els.status.textContent = "Hint: cleared an incorrect ×.";
@@ -918,13 +1238,16 @@
       els.status.textContent = `Hint: all ${stars * size} solution stars are already placed.`;
       return;
     }
+    state.run.hints++;
     const snap = snapshot();
     state.marks[pick] = C.STAR;
     state.auto[pick] = 0;
     applyAutoMarks();
     commitSnapshot(snap);
-    haptic();
+    haptic([8, 25, 12]);
+    playSound("star");
     render();
+    animateGlyph(pick, "star");
     save();
     if (els.winBanner.hidden) els.status.textContent = "Hint: one star revealed.";
   }
@@ -1062,6 +1385,9 @@
     const analysis = analyze();
     const { size, stars } = state.puzzle;
     const cells = els.board.children;
+    const suppress = state.suppressCelebration;
+    const newBad = [];
+
     for (let idx = 0; idx < cells.length; idx++) {
       const cell = cells[idx];
       const mark = state.marks[idx];
@@ -1071,16 +1397,76 @@
       if (mark === C.MARK && state.auto[idx]) cell.dataset.auto = "1";
       else delete cell.dataset.auto;
       cell.classList.toggle("conflict", analysis.bad[idx] === 1);
+      if (!suppress && analysis.bad[idx] && (!state.prevBad || !state.prevBad[idx])) newBad.push(idx);
       paintCellVisual(idx);
     }
 
+    let completed = false;
     for (let i = 0; i < size; i++) {
       const rowEl = els.rowCounts.children[i];
       rowEl.textContent = String(analysis.rowCount[i]);
-      rowEl.className = "count" + (analysis.rowCount[i] === stars ? " done" : analysis.rowCount[i] > stars ? " over" : "");
+      rowEl.className =
+        "count" + (analysis.rowCount[i] === stars ? " done" : analysis.rowCount[i] > stars ? " over" : "");
+      if (!suppress && state.prevRowCounts && state.prevRowCounts[i] !== analysis.rowCount[i]) pulseElement(rowEl);
+
       const colEl = els.colCounts.children[i];
       colEl.textContent = String(analysis.colCount[i]);
-      colEl.className = "count" + (analysis.colCount[i] === stars ? " done" : analysis.colCount[i] > stars ? " over" : "");
+      colEl.className =
+        "count" + (analysis.colCount[i] === stars ? " done" : analysis.colCount[i] > stars ? " over" : "");
+      if (!suppress && state.prevColCounts && state.prevColCounts[i] !== analysis.colCount[i]) pulseElement(colEl);
+
+      if (state.prevRowsDone && state.prevColsDone && state.prevRegsDone) {
+        if (analysis.rowCount[i] === stars) {
+          if (!state.prevRowsDone[i]) {
+            state.prevRowsDone[i] = 1;
+            if (!suppress) {
+              flashRow(i);
+              completed = true;
+            }
+          }
+        } else {
+          state.prevRowsDone[i] = 0;
+        }
+
+        if (analysis.colCount[i] === stars) {
+          if (!state.prevColsDone[i]) {
+            state.prevColsDone[i] = 1;
+            if (!suppress) {
+              flashCol(i);
+              completed = true;
+            }
+          }
+        } else {
+          state.prevColsDone[i] = 0;
+        }
+
+        if (analysis.regCount[i] === stars) {
+          if (!state.prevRegsDone[i]) {
+            state.prevRegsDone[i] = 1;
+            if (!suppress) {
+              flashRegion(i);
+              completed = true;
+            }
+          }
+        } else {
+          state.prevRegsDone[i] = 0;
+        }
+      }
+
+      if (state.prevRowCounts) state.prevRowCounts[i] = analysis.rowCount[i];
+      if (state.prevColCounts) state.prevColCounts[i] = analysis.colCount[i];
+    }
+
+    if (newBad.length && !suppress) {
+      for (const idx of newBad) shakeCell(idx);
+      haptic([20, 30, 20]);
+      playSound("conflict");
+    }
+    state.prevBad = analysis.bad.slice();
+
+    if (completed && !analysis.win) {
+      haptic([8, 20, 8]);
+      playSound("line");
     }
 
     els.chipRows.textContent = `Rows ${analysis.rowsDone}/${size}`;
@@ -1106,6 +1492,16 @@
       els.status.textContent = `Place ${stars} star${stars === 1 ? "" : "s"} in every row, column, and region.`;
       els.status.className = "";
     }
+
+    if (analysis.win) {
+      if (suppress) {
+        state.run.celebrated = true;
+      } else if (!state.run.celebrated) {
+        state.run.celebrated = true;
+        celebrateWin(state.run.hints === 0 && !state.run.autoLinesUsed);
+      }
+    }
+
     els.winBanner.hidden = !analysis.win;
     els.board.classList.toggle("solved", analysis.win);
     updateControls();
@@ -1178,6 +1574,7 @@
     if (state.loading || !state.puzzle) return;
     const idx = Number(cell.dataset.index);
     cell.focus({ preventScroll: true });
+    tapRipple(cell, event.clientX, event.clientY);
     if (state.tool === "paint") {
       const value = paintValueFor(idx);
       if (state.paint[idx] === value) return;
@@ -1196,7 +1593,8 @@
         /* Ignore. */
       }
       paintAt(idx, value);
-      haptic();
+      haptic(4);
+      playSound("paint");
     } else {
       state.stroke = {
         kind: "mark",
@@ -1212,10 +1610,13 @@
       } catch (err) {
         /* Ignore. */
       }
-      setMark(idx, nextMark(state.marks[idx]));
+      const next = nextMark(state.marks[idx]);
+      setMark(idx, next);
       state.stroke.changed = true;
+      haptic(next === C.STAR ? [8, 25, 12] : next === C.MARK ? 5 : 3);
+      playSound(next === C.STAR ? "star" : next === C.MARK ? "x" : "erase");
       render();
-      haptic();
+      animateGlyph(idx, next === C.STAR ? "star" : next === C.MARK ? "x" : "clear");
     }
   }
 
@@ -1260,6 +1661,7 @@
     const cell = event.target.closest ? event.target.closest(".cell") : null;
     if (!cell) return;
     const idx = Number(cell.dataset.index);
+    tapRipple(cell);
     if (state.tool === "paint") paintOne(idx);
     else cycleCell(idx);
   }
@@ -1359,12 +1761,23 @@
 
   function onSettingChange(key, value) {
     state.settings[key] = value;
+
+    if (key === "autoLines" && value && state.puzzle) state.run.autoLinesUsed = true;
+
     let changed = false;
     if ((key === "autoNeighbors" || key === "autoLines") && state.puzzle && !state.loading) {
       const snap = snapshot();
       changed = applyAutoMarks();
       if (changed) commitSnapshot(snap);
     }
+    if (key === "animations" || key === "regionColors" || key === "regionLabels") {
+      applyDisplaySettings();
+    }
+    if (key === "sound" && value) {
+      ensureAudio();
+      playSound("star");
+    }
+
     saveSettings();
     if (changed) save();
     if (state.puzzle && !state.loading) render();
@@ -1415,6 +1828,10 @@
     els.optAutoNeighbors.addEventListener("change", () => onSettingChange("autoNeighbors", els.optAutoNeighbors.checked));
     els.optAutoLines.addEventListener("change", () => onSettingChange("autoLines", els.optAutoLines.checked));
     els.optHaptics.addEventListener("change", () => onSettingChange("haptics", els.optHaptics.checked));
+    els.optAnimations.addEventListener("change", () => onSettingChange("animations", els.optAnimations.checked));
+    els.optRegionColors.addEventListener("change", () => onSettingChange("regionColors", els.optRegionColors.checked));
+    els.optRegionLabels.addEventListener("change", () => onSettingChange("regionLabels", els.optRegionLabels.checked));
+    els.optSound.addEventListener("change", () => onSettingChange("sound", els.optSound.checked));
 
     els.board.addEventListener("pointerdown", onBoardPointerDown);
     els.board.addEventListener("pointermove", onBoardPointerMove);
@@ -1442,6 +1859,13 @@
     state.settings = loadSettings();
     buildPalette();
     syncSettingsUI();
+    applyDisplaySettings();
+    if (motionQuery.addEventListener) {
+      motionQuery.addEventListener("change", () => {
+        reduceMotion = motionQuery.matches;
+        applyDisplaySettings();
+      });
+    }
     bindEvents();
     setTool("play");
     loadQueues();
