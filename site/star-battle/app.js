@@ -3,7 +3,7 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const BUILD = "12";
+  const BUILD = "13";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
   const CONFIGS = {
@@ -333,21 +333,25 @@
 
   function animateDealIn() {
     if (!juiceEnabled()) return;
-    const size = state.puzzle.size;
     const cells = els.board.children;
-    for (let idx = 0; idx < cells.length; idx++) {
-      const row = Math.floor(idx / size);
-      const col = idx % size;
+    const total = cells.length;
+    if (!total) return;
+    const stagger = total <= 40 ? 1150 : total <= 70 ? 1500 : 1900;
+
+    for (let idx = 0; idx < total; idx++) {
       const cell = cells[idx];
+      const progress = total <= 1 ? 0 : idx / (total - 1);
+      const delay = Math.round(stagger * Math.pow(progress, 0.78));
       cell.animate(
         [
           { transform: "translateY(-96px) scale(0.94)", opacity: 0, offset: 0 },
-          { transform: "translateY(-58px) scale(0.97)", opacity: 1, offset: 0.28 },
+          { transform: "translateY(-92px) scale(0.95)", opacity: 0, offset: 0.12 },
+          { transform: "translateY(-54px) scale(0.98)", opacity: 1, offset: 0.34 },
           { transform: "translateY(0) scale(1)", opacity: 1, offset: 1 },
         ],
         {
-          duration: 540,
-          delay: row * 34 + col * 7,
+          duration: 340,
+          delay,
           easing: "cubic-bezier(0.55, 0.02, 0.86, 0.28)",
         }
       );
