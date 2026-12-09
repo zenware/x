@@ -3,7 +3,7 @@
   "use strict";
 
   const C = window.StarBattleCore;
-  const BUILD = "11";
+  const BUILD = "12";
   const STORAGE_KEY = "star-battle.v2";
   const SETTINGS_KEY = "star-battle.settings.v1";
   const CONFIGS = {
@@ -301,20 +301,6 @@
     }
   }
 
-  function flashRow(row) {
-    const size = state.puzzle.size;
-    const cells = [];
-    for (let c = 0; c < size; c++) cells.push(row * size + c);
-    flashCells(cells);
-  }
-
-  function flashCol(col) {
-    const size = state.puzzle.size;
-    const cells = [];
-    for (let r = 0; r < size; r++) cells.push(r * size + col);
-    flashCells(cells);
-  }
-
   function flashRegion(region) {
     const cells = [];
     for (let idx = 0; idx < state.puzzle.regions.length; idx++) {
@@ -347,15 +333,23 @@
 
   function animateDealIn() {
     if (!juiceEnabled()) return;
+    const size = state.puzzle.size;
     const cells = els.board.children;
     for (let idx = 0; idx < cells.length; idx++) {
+      const row = Math.floor(idx / size);
+      const col = idx % size;
       const cell = cells[idx];
       cell.animate(
         [
-          { opacity: 0, transform: "scale(0.94)" },
-          { opacity: 1, transform: "scale(1)" },
+          { transform: "translateY(-96px) scale(0.94)", opacity: 0, offset: 0 },
+          { transform: "translateY(-58px) scale(0.97)", opacity: 1, offset: 0.28 },
+          { transform: "translateY(0) scale(1)", opacity: 1, offset: 1 },
         ],
-        { duration: 220, delay: Math.min(idx * 5, 180), easing: "ease-out" }
+        {
+          duration: 540,
+          delay: row * 34 + col * 7,
+          easing: "cubic-bezier(0.55, 0.02, 0.86, 0.28)",
+        }
       );
     }
   }
@@ -1417,25 +1411,13 @@
 
       if (state.prevRowsDone && state.prevColsDone && state.prevRegsDone) {
         if (analysis.rowCount[i] === stars) {
-          if (!state.prevRowsDone[i]) {
-            state.prevRowsDone[i] = 1;
-            if (!suppress) {
-              flashRow(i);
-              completed = true;
-            }
-          }
+          state.prevRowsDone[i] = 1;
         } else {
           state.prevRowsDone[i] = 0;
         }
 
         if (analysis.colCount[i] === stars) {
-          if (!state.prevColsDone[i]) {
-            state.prevColsDone[i] = 1;
-            if (!suppress) {
-              flashCol(i);
-              completed = true;
-            }
-          }
+          state.prevColsDone[i] = 1;
         } else {
           state.prevColsDone[i] = 0;
         }
